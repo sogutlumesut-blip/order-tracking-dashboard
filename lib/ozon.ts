@@ -1,7 +1,7 @@
 import { db } from './prisma';
 
 export interface OzonPostingProduct {
-    price: string;
+    price: any;
     offer_id: string;
     name: string;
     sku: number | string;
@@ -50,6 +50,7 @@ export interface OzonPosting {
     };
     analytics_data?: {
         city?: string;
+        region?: string;
         delivery_type?: string;
         payment_type_group_name?: string;
         warehouse_name?: string;
@@ -57,7 +58,7 @@ export interface OzonPosting {
     products: OzonPostingProduct[];
     financial_data?: {
         products?: Array<{
-            price: number | string;
+            price: any;
             currency_code?: string;
             product_id?: number;
         }>;
@@ -65,7 +66,7 @@ export interface OzonPosting {
 }
 
 /**
- * Test credentials against Ozon Seller API
+ * Test credentials against Ozon Seller API (using v4)
  */
 export async function testOzonConnection(clientId: string, apiKey: string): Promise<{ success: boolean; message?: string; error?: string }> {
     const cId = clientId?.trim();
@@ -76,7 +77,7 @@ export async function testOzonConnection(clientId: string, apiKey: string): Prom
     }
 
     try {
-        const res = await fetch("https://api-seller.ozon.ru/v3/posting/fbs/unfulfilled/list", {
+        const res = await fetch("https://api-seller.ozon.ru/v4/posting/fbs/unfulfilled/list", {
             method: "POST",
             headers: {
                 "Client-Id": cId,
@@ -86,8 +87,8 @@ export async function testOzonConnection(clientId: string, apiKey: string): Prom
             body: JSON.stringify({
                 dir: "DESC",
                 filter: {
-                    cutoff_from: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-                    cutoff_to: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+                    cutoff_from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+                    cutoff_to: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
                 },
                 limit: 1,
                 offset: 0
@@ -169,7 +170,7 @@ export async function fetchOzonProductImages(
 }
 
 /**
- * Fetch Postings from Ozon (FBS unfulfilled + recent postings)
+ * Fetch Postings from Ozon (FBS unfulfilled + recent postings using v4)
  */
 export async function fetchOzonOrders(
     clientId: string,
@@ -193,14 +194,14 @@ export async function fetchOzonOrders(
 
     // 1. Unfulfilled postings (awaiting packaging & delivery)
     try {
-        const unfulfilledRes = await fetch("https://api-seller.ozon.ru/v3/posting/fbs/unfulfilled/list", {
+        const unfulfilledRes = await fetch("https://api-seller.ozon.ru/v4/posting/fbs/unfulfilled/list", {
             method: "POST",
             headers,
             body: JSON.stringify({
                 dir: "DESC",
                 filter: {
                     cutoff_from: new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString(),
-                    cutoff_to: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString()
+                    cutoff_to: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
                 },
                 limit: 50,
                 offset: 0,
@@ -215,10 +216,13 @@ export async function fetchOzonOrders(
 
         if (unfulfilledRes.ok) {
             const data: any = await unfulfilledRes.json();
-            const list: OzonPosting[] = data.result?.postings || data.result || [];
+            const list: OzonPosting[] = data.postings || data.result?.postings || data.result || [];
             for (const p of list) {
                 if (p.posting_number) allPostingsMap.set(p.posting_number, p);
             }
+        } else {
+            const errText = await unfulfilledRes.text().catch(() => "");
+            console.warn("[OZON_UNFULFILLED_FETCH_ERR]", unfulfilledRes.status, errText);
         }
     } catch (e: any) {
         console.warn("[OZON_UNFULFILLED_FETCH_WARN]", e.message);
@@ -229,7 +233,7 @@ export async function fetchOzonOrders(
         const sinceDate = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
         const toDate = new Date().toISOString();
 
-        const listRes = await fetch("https://api-seller.ozon.ru/v3/posting/fbs/list", {
+        const listRes = await fetch("https://api-seller.ozon.ru/v4/posting/fbs/list", {
             method: "POST",
             headers,
             body: JSON.stringify({
@@ -251,7 +255,7 @@ export async function fetchOzonOrders(
 
         if (listRes.ok) {
             const data: any = await listRes.json();
-            const list: OzonPosting[] = data.result?.postings || data.result || [];
+            const list: OzonPosting[] = data.postings || data.result?.postings || data.result || [];
             for (const p of list) {
                 if (p.posting_number) allPostingsMap.set(p.posting_number, p);
             }
@@ -286,8 +290,8 @@ export async function upsertOzonPosting(
 
     // Customer & Contact Info
     const customerName =
-        posting.addressee?.name ||
-        posting.customer?.name ||
+        posting.addressee?.name?.trim() ||
+        posting.customer?.name?.trim() ||
         `Ozon Müşterisi #${posting.order_number || postingNumber.split('-')[0]}`;
 
     const customerPhone =
@@ -314,16 +318,25 @@ export async function upsertOzonPosting(
     const fullAddress = addressParts.join(" / ") || "Ozon Teslimat Noktası";
 
     const city =
-        posting.customer?.address?.city ||
-        posting.analytics_data?.city ||
+        posting.customer?.address?.city?.trim() ||
+        posting.customer?.address?.region?.trim() ||
+        posting.analytics_data?.city?.trim() ||
+        posting.analytics_data?.region?.trim() ||
         "Rusya / Ozon";
 
     // Products & Pricing
     let totalVal = 0;
     let currency = "RUB";
 
-    const items = (posting.products || []).map((prod) => {
-        const unitPrice = parseFloat(prod.price || "0");
+    const items = (posting.products || []).map((prod: any) => {
+        let unitPrice = 0;
+        if (prod.price && typeof prod.price === 'object') {
+            unitPrice = parseFloat(prod.price.amount || "0");
+            if (prod.price.currency) currency = prod.price.currency;
+        } else if (typeof prod.price === 'string' || typeof prod.price === 'number') {
+            unitPrice = parseFloat(String(prod.price) || "0");
+        }
+
         const qty = prod.quantity || 1;
         totalVal += unitPrice * qty;
         if (prod.currency_code) currency = prod.currency_code;
@@ -385,7 +398,12 @@ export async function upsertOzonPosting(
             updateData.cargoTrackingNumber = posting.tracking_number;
         }
 
-        // If cancelled in Ozon, mark cancelled in note
+        // Move to pending_pm if it was created in a generic pending status
+        if (existing.status !== "pending_pm" && (existing.status === "pending" || existing.status === "draft" || existing.status === "pending_woo")) {
+            updateData.status = "pending_pm";
+        }
+
+        // If cancelled in Ozon, mark cancelled if order is still pending
         if (posting.status === "cancelled" && existing.status !== "cancelled") {
             updateData.note = (existing.note ? existing.note + " | " : "") + "[Ozon'da İptal Edildi]";
         }
