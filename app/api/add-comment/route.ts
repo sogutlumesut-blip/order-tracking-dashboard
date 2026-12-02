@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache"
 import fs from "fs"
 import path from "path"
 
+export const dynamic = 'force-dynamic'
+
 const LOG_PATH = path.join(process.cwd(), "oms_debug.log");
 
 function logToFile(msg: string) {

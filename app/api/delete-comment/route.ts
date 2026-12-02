@@ -4,6 +4,8 @@ import { getSession } from "@/lib/auth"
 import fs from "fs"
 import path from "path"
 
+export const dynamic = 'force-dynamic'
+
 const LOG_PATH = path.join(process.cwd(), "oms_debug.log");
 
 function logToFile(msg: string) {
@@ -39,13 +41,26 @@ export async function DELETE(request: Request) {
         });
 
         if (!comment) {
-            return NextResponse.json({ error: "Yorum bulunamadı" }, { status: 404 });
+            return NextResponse.json(
+                { error: "Yorum bulunamadı", alreadyDeleted: true },
+                { status: 404, headers: { 'Cache-Control': 'no-store' } }
+            );
         }
 
-        // Delete the comment
-        await db.comment.delete({
-            where: { id: commentId }
-        });
+        // Delete the comment (handle concurrent double-delete cleanly)
+        try {
+            await db.comment.delete({
+                where: { id: commentId }
+            });
+        } catch (delErr: any) {
+            if (delErr?.code === 'P2025') {
+                return NextResponse.json(
+                    { error: "Yorum bulunamadı", alreadyDeleted: true },
+                    { status: 404, headers: { 'Cache-Control': 'no-store' } }
+                );
+            }
+            throw delErr;
+        }
 
         logToFile(`Comment deleted: ${commentId}`);
 

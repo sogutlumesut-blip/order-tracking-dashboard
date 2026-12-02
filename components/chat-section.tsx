@@ -17,9 +17,10 @@ interface ChatSectionProps {
     onImageClick?: (url: string) => void
     isLoading?: boolean
     onDeleteComment?: (commentId: string) => void
+    deletingCommentIds?: string[]
 }
 
-export function ChatSection({ comments = [], onAddComment, currentUser, onImageClick, isLoading, onDeleteComment }: ChatSectionProps) {
+export function ChatSection({ comments = [], onAddComment, currentUser, onImageClick, isLoading, onDeleteComment, deletingCommentIds = [] }: ChatSectionProps) {
     const [message, setMessage] = useState("")
     const [attachment, setAttachment] = useState<{ name: string, type: 'image' | 'file', url: string } | null>(null)
     const [isSending, setIsSending] = useState(false)
@@ -258,15 +259,21 @@ export function ChatSection({ comments = [], onAddComment, currentUser, onImageC
                             <div className="flex items-center gap-2 text-xs text-slate-500">
                                 <span className="font-bold text-slate-700">{comment.author}</span>
                                 <span>{comment.timestamp}</span>
-                                {currentUser && (
-                                    <button
-                                        onClick={() => onDeleteComment?.(comment.id)}
-                                        className="text-slate-400 hover:text-red-500 ml-1 p-0.5 rounded transition-colors"
-                                        title="Mesajı / Dosyayı Sil"
-                                    >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                )}
+                                {currentUser && (() => {
+                                    const isPendingSave = Boolean((comment as any).isOptimistic) || String(comment.id).startsWith('opt-');
+                                    const isDeleting = deletingCommentIds.includes(comment.id);
+                                    const isDisabled = isPendingSave || isDeleting;
+                                    return (
+                                        <button
+                                            onClick={() => !isDisabled && onDeleteComment?.(comment.id)}
+                                            disabled={isDisabled}
+                                            className={`ml-1 p-0.5 rounded transition-colors ${isDisabled ? 'text-slate-300 dark:text-slate-600 opacity-50 cursor-not-allowed' : 'text-slate-400 hover:text-red-500'}`}
+                                            title={isPendingSave ? "Kaydediliyor..." : isDeleting ? "Siliniyor..." : "Mesajı / Dosyayı Sil"}
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                    );
+                                })()}
                             </div>
 
                             <div className={`max-w-[85%] p-3 rounded-2xl text-sm ${isMe

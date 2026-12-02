@@ -1260,19 +1260,38 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
 
             const result = await response.json();
 
-            if (result && result.error) {
-                toast.error(`Mesaj gönderilemedi: ${result.error}`)
+            if (!response.ok || (result && result.error)) {
+                const errMsg = result?.error || `Sunucu hatası (${response.status})`;
+                toast.error(`Mesaj gönderilemedi: ${errMsg}`)
                 setOrders(previousOrders)
                 // Update selected order IF it is this order
                 if (selectedOrder && selectedOrder.id === orderId) {
                     const prevOrder = previousOrders.find(po => po.id === orderId)
                     if (prevOrder) setSelectedOrder(prevOrder)
                 }
-                throw new Error(result.error) // Re-throw for child components
+                throw new Error(errMsg) // Re-throw for child components
             } else {
+                // Replace temporary ID in local orders state with real DB ID if returned
+                const createdComment = result?.comment;
+                if (createdComment?.id) {
+                    const syncedComment: Comment = {
+                        ...newComment,
+                        id: createdComment.id,
+                        timestamp: createdComment.timestamp || nowIso
+                    };
+                    setOrders(prev => prev.map(o => {
+                        if (o.id !== orderId) return o;
+                        const updated = { ...o, comments: [syncedComment] };
+                        if (selectedOrderRef.current && (selectedOrderRef.current as any).id === orderId) {
+                            setSelectedOrder(updated);
+                        }
+                        return updated;
+                    }));
+                }
                 // Successful save
                 toast.success(type === 'note' ? "Not kaydedildi" : "Mesaj gönderildi")
                 router.refresh()
+                return createdComment || null
             }
         } catch (e: any) {
             console.error("[KANBAN] handleAddComment Error:", e)
@@ -1288,6 +1307,23 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
             }
             throw e // Re-throw to trigger rollback in OrderDetailPanel
         }
+    }
+
+    const handleCommentDeleted = (orderId: number, _commentId: string) => {
+        const nowIso = new Date().toISOString()
+        interactionLocks.current[String(orderId)] = Date.now()
+        setOrders(prev => prev.map(o => {
+            if (o.id !== orderId) return o
+            const updated = {
+                ...o,
+                updatedAt: nowIso,
+                commentCount: Math.max(0, (o.commentCount || 1) - 1)
+            }
+            if (selectedOrderRef.current && (selectedOrderRef.current as any).id === orderId) {
+                setSelectedOrder(updated)
+            }
+            return updated
+        }))
     }
 
     const handleSync = async () => {
@@ -1968,6 +2004,7 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                         order={selectedOrder ? orders.find(o => o.id === selectedOrder.id) || selectedOrder : null}
                         onUpdate={handleOrderUpdate}
                         onAddComment={handleAddComment}
+                        onCommentDeleted={handleCommentDeleted}
                         currentUser={currentUser}
                         tags={tags}
                         statuses={orderedCols}

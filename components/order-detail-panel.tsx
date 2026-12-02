@@ -3,7 +3,7 @@
 import { Order, OrderStatus, Comment } from "../data/mock-orders"
 import { APP_CONFIG } from "../data/settings"
 import { X, Save, Truck, User, Tag, FileText, Upload, Printer, FileDown, History, ChevronDown, ChevronRight, ExternalLink, Receipt, ShieldCheck, Download, Package, Scissors, ScrollText, Droplet, CheckCircle2, Camera, Image as ImageIcon } from "lucide-react"
-import { useState, useEffect, useRef, useMemo } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { NoteLog } from "./note-log"
 import { ChatSection } from "./chat-section"
 import { ActivityLog } from "./activity-log"
@@ -23,7 +23,8 @@ interface OrderDetailPanelProps {
     isOpen: boolean
     onClose: () => void
     onUpdate: (updatedOrder: Order) => void
-    onAddComment: (orderId: number, message: string, attachments: any[], type: string) => void
+    onAddComment: (orderId: number, message: string, attachments: any[], type: string) => Promise<any> | void
+    onCommentDeleted?: (orderId: number, commentId: string) => void
     currentUser: { 
         id: string; 
         name: string; 
@@ -39,7 +40,7 @@ interface OrderDetailPanelProps {
     tags: { id: string; name: string; color: string | null }[]
 }
 
-export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddComment, currentUser, statuses, tags }: OrderDetailPanelProps) {
+export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddComment, onCommentDeleted, currentUser, statuses, tags }: OrderDetailPanelProps) {
     const router = useRouter()
     const [formData, setFormData] = useState<Order | null>(null)
     const [isModified, setIsModified] = useState(false)
@@ -51,8 +52,16 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
     const [lazyComments, setLazyComments] = useState<any[] | null>(null)
     const [lazyActivities, setLazyActivities] = useState<any[] | null>(null)
     const [isLoadingDetails, setIsLoadingDetails] = useState(false)
+    const [deletingCommentIds, setDeletingCommentIds] = useState<string[]>([])
 
     const activeOrderIdRef = useRef<number | null>(null)
+    const deletedCommentIdsRef = useRef<Set<string>>(new Set())
+    const fetchSeqRef = useRef(0)
+    const pendingMutationsRef = useRef(0)
+    const lastSeenCommentCountRef = useRef<{ orderId: number | null; count: number | undefined }>({
+        orderId: null,
+        count: undefined
+    })
 
     const parsedNote = useMemo(() => {
         if (!formData?.note) return { cleanNote: "", invoiceTitle: "", invoiceAddress: "", extraInfo: "" };
@@ -131,6 +140,84 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
         }
     }, [order, isOpen, isModified])
 
+    const formatCommentTimestamp = (ts: string | Date) => {
+        try {
+            const d = new Date(ts)
+            if (d instanceof Date && !isNaN(d.getTime())) {
+                return d.toLocaleString('tr-TR', {
+                    timeZone: 'Europe/Istanbul',
+                    day: '2-digit', month: '2-digit', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit'
+                })
+            }
+        } catch (e) {}
+        return typeof ts === 'string' ? ts : ''
+    }
+
+    const fetchOrderDetails = useCallback((targetOrderId: number, showLoading: boolean) => {
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort()
+        }
+
+        const seq = ++fetchSeqRef.current
+        const abortController = new AbortController()
+        abortControllerRef.current = abortController
+
+        if (showLoading) {
+            setIsLoadingDetails(true)
+        }
+
+        fetch(`/api/order-details?orderId=${targetOrderId}&_t=${Date.now()}`, {
+            cache: 'no-store',
+            signal: abortController.signal
+        })
+            .then(async (res) => {
+                if (!res.ok) throw new Error("API hatası")
+                return res.json()
+            })
+            .then((details) => {
+                // GUARD: Ignore stale responses or responses for another order
+                if (activeOrderIdRef.current !== targetOrderId || fetchSeqRef.current !== seq) {
+                    return
+                }
+
+                if (details) {
+                    const formattedComments = (details.comments || [])
+                        .filter((c: any) => !deletedCommentIdsRef.current.has(c.id))
+                        .map((c: any) => ({
+                            ...c,
+                            timestamp: formatCommentTimestamp(c.timestamp),
+                            isOptimistic: false
+                        }))
+
+                    setLazyComments((prev) => {
+                        if (activeOrderIdRef.current !== targetOrderId || fetchSeqRef.current !== seq) return prev
+                        const now = Date.now()
+                        const fetchedIds = new Set(formattedComments.map((fc: any) => fc.id))
+                        const pendingOptimistic = (prev || []).filter((c: any) =>
+                            c.isOptimistic &&
+                            String(c.id).startsWith('opt-') &&
+                            !fetchedIds.has(c.id) &&
+                            (now - (c.createdAt || 0) < 30000)
+                        )
+                        return [...formattedComments, ...pendingOptimistic]
+                    })
+                    setLazyActivities(details.activities || [])
+                }
+            })
+            .catch((e) => {
+                if (e.name === 'AbortError') {
+                    return
+                }
+                console.error("Lazy fetch err:", e)
+            })
+            .finally(() => {
+                if (activeOrderIdRef.current === targetOrderId && fetchSeqRef.current === seq) {
+                    setIsLoadingDetails(false)
+                }
+            })
+    }, [])
+
     // Fetch full order details (comments & activities) safely without race conditions
     useEffect(() => {
         if (!order || !isOpen) {
@@ -139,6 +226,9 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                 abortControllerRef.current = null
             }
             activeOrderIdRef.current = null
+            deletedCommentIdsRef.current.clear()
+            lastSeenCommentCountRef.current = { orderId: null, count: undefined }
+            setDeletingCommentIds([])
             setLazyComments(null)
             setLazyActivities(null)
             setIsLoadingDetails(false)
@@ -148,147 +238,161 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
         const currentOrderId = order.id
         const isDifferentOrder = activeOrderIdRef.current !== currentOrderId
 
-        // Abort previous order's fetch if still in flight
-        if (isDifferentOrder && abortControllerRef.current) {
-            abortControllerRef.current.abort()
-        }
-
         activeOrderIdRef.current = currentOrderId
+        lastSeenCommentCountRef.current = { orderId: currentOrderId, count: order.commentCount }
 
-        // When switching to a new order, immediately clear previous order's comments and show loading
+        // When switching to a new order, immediately clear previous order's comments and tombstones
         if (isDifferentOrder) {
+            deletedCommentIdsRef.current.clear()
+            setDeletingCommentIds([])
             setLazyComments([])
             setLazyActivities([])
-            setIsLoadingDetails(true)
         }
 
-        const abortController = new AbortController()
-        abortControllerRef.current = abortController
-
-        fetch(`/api/order-details?orderId=${currentOrderId}`, {
-            cache: 'no-store',
-            signal: abortController.signal
-        })
-            .then(async (res) => {
-                if (!res.ok) throw new Error("API hatası")
-                return res.json()
-            })
-            .then((details) => {
-                // GUARD: If user switched to another order while this was fetching, DO NOT UPDATE!
-                if (activeOrderIdRef.current !== currentOrderId) {
-                    return
-                }
-
-                if (details) {
-                    const formattedComments = (details.comments || []).map((c: any) => {
-                        let displayTime = c.timestamp
-                        try {
-                            const d = new Date(c.timestamp)
-                            if (d instanceof Date && !isNaN(d.getTime())) {
-                                displayTime = d.toLocaleString('tr-TR', {
-                                    timeZone: 'Europe/Istanbul',
-                                    day: '2-digit', month: '2-digit', year: 'numeric',
-                                    hour: '2-digit', minute: '2-digit'
-                                })
-                            }
-                        } catch (e) {}
-                        return { ...c, timestamp: displayTime }
-                    })
-
-                    setLazyComments((prev) => {
-                        // Double check we are still on the same order
-                        if (activeOrderIdRef.current !== currentOrderId) return prev
-                        const now = Date.now()
-                        const pendingOptimistic = (prev || []).filter((c: any) => 
-                            c.isOptimistic && 
-                            (now - (c.createdAt || 0) < 15000) &&
-                            !formattedComments.some((fc: any) => 
-                                fc.message === c.message && fc.type === c.type
-                            )
-                        )
-                        return [...formattedComments, ...pendingOptimistic]
-                    })
-                    setLazyActivities(details.activities || [])
-                }
-            })
-            .catch((e) => {
-                if (e.name === 'AbortError') {
-                    // Fetch was aborted because user switched orders
-                    return
-                }
-                console.error("Lazy fetch err:", e)
-            })
-            .finally(() => {
-                // GUARD: Only stop loading if we are still on this order
-                if (activeOrderIdRef.current === currentOrderId) {
-                    setIsLoadingDetails(false)
-                }
-            })
+        fetchOrderDetails(currentOrderId, isDifferentOrder)
 
         return () => {
-            abortController.abort()
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort()
+            }
         }
-    }, [order?.id, isOpen])
+    }, [order?.id, isOpen, fetchOrderDetails])
+
+    // Silently refresh comments if another user/tab changed commentCount while this modal is open
+    useEffect(() => {
+        if (!order || !isOpen) return
+        const prev = lastSeenCommentCountRef.current
+        if (prev.orderId === order.id && prev.count !== order.commentCount) {
+            lastSeenCommentCountRef.current = { orderId: order.id, count: order.commentCount }
+            if (pendingMutationsRef.current === 0) {
+                fetchOrderDetails(order.id, false)
+            }
+        }
+    }, [order?.commentCount, order?.id, isOpen, fetchOrderDetails])
 
     if (!isOpen || !formData) return null
 
     const handleInternalAddComment = async (msg: string, att: any[], type: string = "message") => {
+        const tempId = 'opt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)
         const newComment: any = {
-            id: 'opt-' + Date.now(),
+            id: tempId,
             author: currentUser.name,
             message: msg,
-            timestamp: new Date().toLocaleString('tr-TR', {
-                timeZone: 'Europe/Istanbul',
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-            }),
+            timestamp: formatCommentTimestamp(new Date()),
             attachments: att,
             type: type,
             isOptimistic: true,
             createdAt: Date.now()
         }
 
+        const targetOrderId = formData.id
+        pendingMutationsRef.current++
+
         // Update local lazy state for immediate feedback
         setLazyComments(prev => prev ? [...prev, newComment] : [newComment])
 
         try {
-            // Call parent
-            await onAddComment(formData.id, msg, att, type)
+            // Call parent and get real DB comment (with real UUID)
+            const created = await onAddComment(targetOrderId, msg, att, type)
+
+            if (activeOrderIdRef.current === targetOrderId) {
+                if (created && created.id) {
+                    const realId = created.id
+                    const realTimestamp = created.timestamp ? formatCommentTimestamp(created.timestamp) : newComment.timestamp
+                    setLazyComments(prev => {
+                        if (!prev) return prev
+                        const alreadyHasReal = prev.some(c => c.id === realId)
+                        if (alreadyHasReal) {
+                            return prev.filter(c => c.id !== tempId)
+                        }
+                        return prev.map(c =>
+                            c.id === tempId
+                                ? { ...c, id: realId, timestamp: realTimestamp, isOptimistic: false }
+                                : c
+                        )
+                    })
+                } else {
+                    // Fallback: re-fetch from server so the real DB UUID replaces tempId
+                    fetchOrderDetails(targetOrderId, false)
+                }
+            }
         } catch (e: any) {
             toast.error(`Mesaj kaydedilemedi: ${e.message}`)
-            // Rollback local state
-            setLazyComments(prev => prev ? prev.filter(c => c.id !== newComment.id) : null)
+            // Rollback only this optimistic item
+            setLazyComments(prev => prev ? prev.filter(c => c.id !== tempId) : null)
             throw e
+        } finally {
+            pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1)
         }
     }
 
     const handleInternalDeleteComment = async (commentId: string) => {
+        if (!commentId) return
+
+        // Guard: Never send DELETE for an unsaved optimistic temporary ID
+        if (String(commentId).startsWith('opt-')) {
+            toast.info("Mesaj henüz kaydediliyor, lütfen bir saniye sonra tekrar deneyin.")
+            return
+        }
+
+        // Guard: Ignore duplicate clicks while already deleting this comment
+        if (deletingCommentIds.includes(commentId)) return
+
         if (!confirm("Bu mesajı / dosyayı silmek istediğinize emin misiniz?")) return
 
-        const previousComments = lazyComments ? [...lazyComments] : null
+        const targetOrderId = formData.id
+        const currentList = lazyComments || []
+        const targetIndex = currentList.findIndex(c => c.id === commentId)
+        const targetComment = targetIndex >= 0 ? currentList[targetIndex] : null
+
+        setDeletingCommentIds(prev => [...prev, commentId])
+        deletedCommentIdsRef.current.add(commentId)
+        pendingMutationsRef.current++
         setLazyComments(prev => prev ? prev.filter(c => c.id !== commentId) : null)
 
-        try {
-            const response = await fetch(`/api/delete-comment?commentId=${commentId}`, {
-                method: 'DELETE'
+        const restoreSingleComment = () => {
+            deletedCommentIdsRef.current.delete(commentId)
+            if (!targetComment || activeOrderIdRef.current !== targetOrderId) return
+            setLazyComments(prev => {
+                const list = prev ? [...prev] : []
+                if (list.some(c => c.id === targetComment.id)) return list
+                const insertAt = targetIndex >= 0 && targetIndex <= list.length ? targetIndex : list.length
+                list.splice(insertAt, 0, targetComment)
+                return list
             })
-            const result = await response.json()
-            if (result && result.error) {
-                toast.error(`Silme hatası: ${result.error}`)
-                setLazyComments(previousComments)
-            } else {
+        }
+
+        try {
+            const response = await fetch(`/api/delete-comment?commentId=${encodeURIComponent(commentId)}`, {
+                method: 'DELETE',
+                cache: 'no-store'
+            })
+            const result = await response.json().catch(() => ({}))
+
+            if (response.ok && !result?.error) {
                 toast.success("Silindi")
-                if (result.activity) {
+                if (result.activity && activeOrderIdRef.current === targetOrderId) {
                     setLazyActivities(prev => prev ? [result.activity, ...prev] : [result.activity])
                 }
+                onCommentDeleted?.(targetOrderId, commentId)
                 router.refresh()
+            } else if (response.status === 404 || result?.alreadyDeleted) {
+                // Already deleted on server (e.g., from another tab/user): keep removed and re-sync
+                toast.info("Bu mesaj zaten silinmiş.")
+                onCommentDeleted?.(targetOrderId, commentId)
+                if (activeOrderIdRef.current === targetOrderId) {
+                    fetchOrderDetails(targetOrderId, false)
+                }
+            } else {
+                toast.error(`Silme hatası: ${result?.error || `Sunucu hatası (${response.status})`}`)
+                restoreSingleComment()
             }
         } catch (e: any) {
             toast.error("Silme işlemi sırasında bir hata oluştu.")
-            setLazyComments(previousComments)
+            restoreSingleComment()
+        } finally {
+            pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1)
+            setDeletingCommentIds(prev => prev.filter(id => id !== commentId))
         }
     }
 
@@ -2411,6 +2515,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                     currentUser={currentUser}
                                     onImageClick={setPreviewImage}
                                     onDeleteNote={handleInternalDeleteComment}
+                                    deletingCommentIds={deletingCommentIds}
                                     className="h-[550px]"
                                     isLoading={isLoadingDetails}
                                 />
@@ -2427,6 +2532,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                     currentUser={currentUser}
                                     onImageClick={setPreviewImage}
                                     onDeleteComment={handleInternalDeleteComment}
+                                    deletingCommentIds={deletingCommentIds}
                                     isLoading={isLoadingDetails}
                                 />
                             </div>
