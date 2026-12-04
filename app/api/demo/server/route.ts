@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import path from "node:path";
 import { getSession } from "@/lib/auth";
 import { isDemoMode } from "@/lib/prisma";
@@ -41,8 +42,12 @@ export async function GET(request: Request) {
   const indexedCount = await ddb.designIndexEntry.count();
   const agentStatus = await getOfficeAgentStatus();
   const agentToken = session.user.role === "admin" ? await getOrCreateAgentToken() : undefined;
+  const autoDraftEnabled = isDemoMode()
+    ? s.auto_draft_enabled !== "false"
+    : s.auto_draft_enabled === "true";
   return NextResponse.json({
     ok: true,
+    autoDraftEnabled,
     serverPath: s.demo_server_designs_path || agentStatus.agentServerPath || "",
     lastIndexedAt: s.demo_server_last_indexed_at || null,
     indexedCount,
@@ -68,6 +73,27 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const action = String(body.action || "");
+
+  if (action === "toggle_auto_draft") {
+    if (session.user.role !== "admin") {
+      return NextResponse.json({ error: "Yalnızca yönetici bu ayarı değiştirebilir" }, { status: 403 });
+    }
+    const enabled = Boolean(body.enabled);
+    const ddb = getDemoDb();
+    await ddb.systemSetting.upsert({
+      where: { key: "auto_draft_enabled" },
+      update: { value: enabled ? "true" : "false" },
+      create: { key: "auto_draft_enabled", value: enabled ? "true" : "false" },
+    });
+    revalidatePath("/");
+    return NextResponse.json({
+      ok: true,
+      autoDraftEnabled: enabled,
+      message: enabled
+        ? "Otomatik Taslak modülü etkinleştirildi. Sipariş kartlarında görünecektir."
+        : "Otomatik Taslak modülü devre dışı bırakıldı. Sipariş kartlarından gizlendi.",
+    });
+  }
 
   if (action === "test") {
     const agent = await getOfficeAgentStatus();

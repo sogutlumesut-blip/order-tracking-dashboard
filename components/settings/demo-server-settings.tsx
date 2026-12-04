@@ -26,6 +26,8 @@ export function DemoServerSettings() {
     const [agentStatus, setAgentStatus] = useState<any>(null)
     const [agentToken, setAgentToken] = useState<string>("")
     const [saveMsg, setSaveMsg] = useState<string>("")
+    const [autoDraftEnabled, setAutoDraftEnabled] = useState<boolean>(false)
+    const [togglingAutoDraft, setTogglingAutoDraft] = useState<boolean>(false)
 
     const load = async () => {
         setLoading(true)
@@ -33,6 +35,7 @@ export function DemoServerSettings() {
             const r = await fetch("/api/demo/server")
             const d = await r.json()
             if (r.ok) {
+                setAutoDraftEnabled(Boolean(d.autoDraftEnabled))
                 setServerPath(d.serverPath || "")
                 setLastIndexedAt(d.lastIndexedAt || null)
                 setIndexedCount(d.indexedCount || 0)
@@ -52,6 +55,29 @@ export function DemoServerSettings() {
     }
 
     useEffect(() => { load() }, [])
+
+    const handleToggleAutoDraft = async () => {
+        const nextVal = !autoDraftEnabled
+        setTogglingAutoDraft(true)
+        try {
+            const r = await fetch("/api/demo/server", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "toggle_auto_draft", enabled: nextVal }),
+            })
+            const d = await r.json()
+            if (r.ok && d.ok) {
+                setAutoDraftEnabled(Boolean(d.autoDraftEnabled))
+                toast.success(d.message)
+            } else {
+                toast.error(d.error || "Ayar güncellenemedi")
+            }
+        } catch {
+            toast.error("Bağlantı hatası oluştu")
+        } finally {
+            setTogglingAutoDraft(false)
+        }
+    }
 
     const handleTestConnection = async () => {
         setBusy(true)
@@ -167,15 +193,51 @@ export function DemoServerSettings() {
         <div className="space-y-6 text-slate-900">
             {/* SERVER BAĞLANTI AYARLARI */}
             <div className="bg-white p-6 rounded-xl shadow-sm border-2 border-amber-400">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h2 className="text-xl font-bold flex items-center gap-2 text-slate-900">
                         <Server className="w-5 h-5 text-amber-600" />
                         Server Bağlantı Ayarları (Salt Okunur Tasarım Arşivi)
                     </h2>
-                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
-                        {process.env.NEXT_PUBLIC_DKM_DEMO_MODE === "1" ? "DEMO MODE • SALT OKUNUR" : "OTOMATİK TASLAK • SALT OKUNUR"}
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                        <button
+                            type="button"
+                            disabled={togglingAutoDraft}
+                            onClick={handleToggleAutoDraft}
+                            role="switch"
+                            aria-checked={autoDraftEnabled}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer disabled:opacity-60 ${
+                                autoDraftEnabled
+                                    ? "bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                                    : "bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200"
+                            }`}
+                            title="Sipariş kartlarının altındaki Otomatik Taslak butonlarını aç veya kapat"
+                        >
+                            <span
+                                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                                    autoDraftEnabled ? "bg-emerald-600" : "bg-slate-400"
+                                }`}
+                            >
+                                <span
+                                    className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                                        autoDraftEnabled ? "translate-x-3.5" : "translate-x-0.5"
+                                    }`}
+                                />
+                            </span>
+                            <span>{autoDraftEnabled ? "Sipariş Kartlarında: AÇIK" : "Sipariş Kartlarında: KAPALI"}</span>
+                        </button>
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+                            {process.env.NEXT_PUBLIC_DKM_DEMO_MODE === "1" ? "DEMO MODE • SALT OKUNUR" : "OTOMATİK TASLAK • SALT OKUNUR"}
+                        </span>
+                    </div>
                 </div>
+
+                {!autoDraftEnabled && (
+                    <div className="mb-4 p-3 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 text-xs flex items-center justify-between gap-2">
+                        <span>
+                            <strong>Devre Dışı:</strong> Otomatik Taslak butonları şu an tüm sipariş kartlarından gizlenmiştir (yer kaplamaz). Kullanmak istediğinizde sağ üstteki anahtardan tekrar açabilirsiniz.
+                        </span>
+                    </div>
+                )}
 
                 <div className="space-y-4 text-sm">
                     <div>

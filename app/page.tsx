@@ -74,6 +74,23 @@ export default async function Dashboard() {
   const formattedOrders = orders || []
   const demoMode = isDemoMode()
 
+  // Otomatik Taslak modülü Ayarlar > Server Bağlantı Ayarları'ndan açılıp kapatılabilir (canlıda varsayılan: kapalı)
+  let autoDraftEnabled = demoMode
+  if (!dbError) {
+    try {
+      const setting = await db.systemSetting.findUnique({
+        where: { key: "auto_draft_enabled" },
+      })
+      if (setting) {
+        autoDraftEnabled = setting.value === "true"
+      } else {
+        autoDraftEnabled = demoMode
+      }
+    } catch (e) {
+      console.error("Auto-draft setting fetch error:", e)
+    }
+  }
+
   return (
     <div className="h-[100dvh] bg-slate-50 dark:bg-[#020617] flex flex-col overflow-hidden transition-colors duration-300">
       {demoMode && (
@@ -92,7 +109,7 @@ export default async function Dashboard() {
       <main className="flex-1 overflow-hidden">
         <KanbanBoard
           initialOrders={formattedOrders}
-          isDemoMode={true}
+          isDemoMode={autoDraftEnabled}
           currentUser={{
             id: session.user.id,
             name: session.user.name,
