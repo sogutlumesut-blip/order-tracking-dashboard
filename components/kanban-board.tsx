@@ -1375,48 +1375,81 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
         >
-            <div className="flex flex-col h-full bg-transparent">
-                {/* Header moved from page.tsx */}
-                <header className="bg-white dark:bg-[#020617] border-b border-slate-200 dark:border-slate-800 h-16 flex items-center justify-between px-4 md:px-6 shrink-0 z-20 relative transition-colors duration-300">
-                    <div className="flex items-center gap-3 md:gap-4 overflow-hidden">
-                        <img 
-                            src="/logo.png" 
-                            alt="Logo" 
-                            className="w-10 h-10 rounded-lg object-contain shrink-0 bg-white" 
+            <div className="flex flex-col h-full w-full min-w-0 overflow-x-hidden bg-transparent">
+                {/* Main Header (Row 1: Brand, Search, User & System Controls) */}
+                <header className="bg-white dark:bg-[#020617] border-b border-slate-200 dark:border-slate-800 min-h-[56px] py-2 flex items-center justify-between gap-2 lg:gap-3 px-3 lg:px-5 shrink-0 z-20 relative transition-colors duration-300">
+                    {/* Left: Brand & Live Status */}
+                    <div className="flex items-center gap-2 shrink-0 min-w-0">
+                        <img
+                            src="/logo.png"
+                            alt="Logo"
+                            className="w-9 h-9 rounded-lg object-contain shrink-0 bg-white"
                         />
-                        <h1 className="font-bold text-sm md:text-lg text-slate-800 dark:text-slate-100 truncate">Sipariş Takip <span className="hidden md:inline text-xs text-slate-400 font-normal">v3.6.6.81 - PAGINATION_FIX</span></h1>
-                        {/* Status Check Indicator */}
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <h1 className="font-bold text-sm lg:text-base text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                                Sipariş Takip
+                            </h1>
                             {isValidating ? (
-                                <span className="flex items-center gap-1 text-[10px] text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-1 rounded animate-pulse">
-                                    <RefreshCw className="w-3 h-3 animate-spin" /> Yükleniyor...
+                                <span
+                                    className="inline-flex items-center gap-1 text-[10px] text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 rounded whitespace-nowrap animate-pulse"
+                                    title="Veriler güncelleniyor"
+                                >
+                                    <RefreshCw className="w-3 h-3 animate-spin" />
+                                    <span className="hidden xl:inline">Yükleniyor</span>
                                 </span>
                             ) : (
-                                <span className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-900/30 px-1 rounded">
-                                    <CheckCircle className="w-3 h-3" /> v3.6.6.81 - PAGINATION_FIX
+                                <span
+                                    className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded whitespace-nowrap"
+                                    title="v3.6.6.81 - Bağlantı Aktif"
+                                >
+                                    <CheckCircle className="w-3 h-3" />
+                                    <span className="hidden 2xl:inline">v3.6.6.81</span>
                                 </span>
                             )}
                         </div>
                     </div>
 
-                    {/* Desktop Menu */}
-                    <div className="hidden md:flex items-center gap-4">
+                    {/* Center (Desktop): Search Input + Order Count */}
+                    <div className="hidden md:flex items-center gap-2.5 flex-1 min-w-[180px] max-w-md mx-1">
+                        <div className="relative flex-1 min-w-0">
+                            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
+                                <Search className="h-4 w-4 text-slate-400" />
+                            </div>
+                            <input
+                                type="text"
+                                placeholder="Sipariş ara (Müşteri, No, Tel, Barkod)..."
+                                className="block w-full pl-8 pr-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg text-xs lg:text-sm bg-slate-50 dark:bg-slate-800/90 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition text-slate-900 dark:text-slate-100 font-medium"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                        </div>
+                        <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <span className="font-bold text-slate-900 dark:text-slate-100">{filteredOrders.length}</span>
+                            <span>sipariş</span>
+                        </div>
+                    </div>
+
+                    {/* Right (Desktop): Compact Utility Controls */}
+                    <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
                         <ThemeToggle />
 
                         {/* Drag Lock Toggle */}
                         <button
                             onClick={toggleDragLock}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all ${isDragLocked ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-slate-50 border-slate-200 text-slate-600'}`}
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border transition-all whitespace-nowrap shrink-0 ${isDragLocked ? 'bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}
                             title={isDragLocked ? "Sürüklemeyi Aç" : "Sürüklemeyi Kilitle"}
                         >
                             {isDragLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                             <span className="text-[10px] font-bold uppercase tracking-wider">{isDragLocked ? "Kilitli" : "Açık"}</span>
                         </button>
 
-                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-full border border-slate-100 dark:border-slate-700">
-                            <Clock className="w-3 h-3" />
-                            <span>Son: {lastSynced ? lastSynced.toLocaleTimeString('tr-TR') : '...'}</span>
-                            <span className="ml-1 text-[10px] text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-50 dark:bg-indigo-900/30 px-1 rounded">v3.6.6.65 - WP_PROXY</span>
+                        {/* Last Sync Time */}
+                        <div
+                            className="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 whitespace-nowrap shrink-0"
+                            title="Son senkronizasyon saati"
+                        >
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{lastSynced ? lastSynced.toLocaleTimeString('tr-TR') : '...'}</span>
                         </div>
 
                         {/* Sound Toggle */}
@@ -1426,167 +1459,50 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                                     audioRef.current.play()
                                         .then(() => {
                                             toast.success("Bildirim sesi test edildi 🔔")
-                                            // User interaction unlocked audio
                                         })
                                         .catch(() => toast.error("Ses çalınamadı. Tarayıcı izinlerini kontrol edin."))
                                 }
                             }}
-                            className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-full transition-colors shrink-0"
                             title="Bildirim sesini test et"
                         >
-                            <Volume2 className="w-5 h-5" />
+                            <Volume2 className="w-4 h-4" />
                         </button>
 
-                        <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full">
-                            <User className="w-4 h-4" />
-                            <span className="font-medium">{currentUser.name}</span>
-                            <span className="text-xs text-slate-400">({currentUser.role})</span>
+                        {/* User Pill */}
+                        <div
+                            className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-full max-w-[170px] shrink-0"
+                            title={`${currentUser.name} (${currentUser.role})`}
+                        >
+                            <User className="w-3.5 h-3.5 shrink-0" />
+                            <span className="font-medium truncate">{currentUser.name}</span>
+                            <span className="hidden xl:inline text-[11px] text-slate-400 shrink-0">({currentUser.role})</span>
                         </div>
 
                         {currentUser.role === 'admin' && (
-                            <Link href="/admin/settings" className="p-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors" title="Ayarlar">
-                                <Settings className="w-5 h-5" />
+                            <Link
+                                href="/admin/settings"
+                                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors shrink-0"
+                                title="Ayarlar"
+                            >
+                                <Settings className="w-4 h-4" />
                             </Link>
                         )}
 
-                        {/* Manuel Sipariş - Everyone can see */}
-                        <button
-                            onClick={() => {
-                                setManualOrderInitialMode('standard')
-                                setIsManualOrderOpen(true)
-                            }}
-                            className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 shadow-xs"
-                            title="Manuel sipariş oluştur"
-                        >
-                            <Plus className="w-4 h-4" />
-                            <span>Manuel Sipariş</span>
-                        </button>
-
-                        {/* Örnek Al (Numune) Siparişi */}
-                        <button
-                            onClick={() => {
-                                setManualOrderInitialMode('sample')
-                                setIsManualOrderOpen(true)
-                            }}
-                            className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1.5 shadow-xs"
-                            title="Örnek / Numune siparişi oluştur (Ölçüsüz, sadece kağıt türü)"
-                        >
-                            <Sparkles className="w-4 h-4" />
-                            <span>Örnek Al</span>
-                        </button>
-
-                        {/* Rulo Sipariş */}
-                        <button
-                            onClick={() => {
-                                setManualOrderInitialMode('roll')
-                                setIsManualOrderOpen(true)
-                            }}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1.5 shadow-xs"
-                            title="Rulo siparişi oluştur (Ürün kodu, firma adı, adet)"
-                        >
-                            <Scroll className="w-4 h-4" />
-                            <span>Rulo Sipariş</span>
-                        </button>
-
-                        {/* Malzemeler Siparişi */}
-                        <button
-                            onClick={() => setIsMaterialOrderOpen(true)}
-                            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1.5 shadow-xs"
-                            title="Malzeme siparişi oluştur (Kağıt & Boya)"
-                        >
-                            <Boxes className="w-4 h-4" />
-                            <span>Malzemeler Siparişi</span>
-                        </button>
-
-                        {/* Depo Stokları & İade Yönetimi */}
-                        <button
-                            onClick={() => setIsWarehouseStockOpen(true)}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1.5 shadow-xs"
-                            title="Depo stoklarını ve iadeleri görüntüle / PDF yükle"
-                        >
-                            <Package className="w-4 h-4" />
-                            <span>Depo Stokları</span>
-                        </button>
-
-                        {/* Woo & Etsy Sync - Styled similarly */}
-                        {(currentUser.role === 'admin' || (currentUser as any).allowedStatuses?.includes("MANUAL_SYNC")) && (
-                            <>
-                                <button
-                                    onClick={() => handleSafeAction(() => syncWooCommerceOrders(true), "WooCommerce senkronizasyonu...", "Senkronizasyon tamamlandı")}
-                                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                    title="WooCommerce'den son siparişleri manuel çek"
-                                >
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                    Woo Çek
-                                </button>
-
-                                <button
-                                    onClick={() => handleSafeAction(() => syncPrintMarktOrders(true), "PrintMarkt senkronizasyonu...")}
-                                    className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                    title="PrintMarkt.co'dan siparişleri manuel çek"
-                                >
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                    PM Çek
-                                </button>
-
-                                {currentUser.role === 'admin' && (
-                                    <button
-                                        onClick={() => handleSafeAction(() => syncEtsyOrders(), "Etsy senkronizasyonu...", "Senkronizasyon tamamlandı")}
-                                        className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                        title="Etsy'den son siparişleri manuel çek"
-                                    >
-                                        <RefreshCw className="w-3.5 h-3.5" />
-                                        Etsy Çek
-                                    </button>
-                                )}
-
-                                <button
-                                    onClick={() => handleSafeAction(() => syncWayfairOrders(true), "Wayfair senkronizasyonu...", "Senkronizasyon tamamlandı")}
-                                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                    title="Wayfair'den son siparişleri manuel çek"
-                                >
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                    Wayfair Çek
-                                </button>
-
-                                <button
-                                    onClick={() => handleSafeAction(() => syncShopifyOrders(true), "Shopify senkronizasyonu...", "Senkronizasyon tamamlandı")}
-                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                    title="Shopify'dan son siparişleri manuel çek"
-                                >
-                                    <RefreshCw className="w-3.5 h-3.5" />
-                                    Shopify Çek
-                                </button>
-                            </>
-                        )}
-
-                        {/* Kargo Sync - Admin Only? Or Staff with Permission? Let's say Admin for now or same permission */}
-                        {(currentUser.role === 'admin' || (currentUser as any).allowedStatuses?.includes("MANUAL_SYNC")) && (
-                            <button
-                                onClick={() => handleSafeAction(() => syncCargoKargoEntegrator(), "Kargo entegrasyonu (MNG/DHL) kontrol ediliyor...")}
-                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1"
-                                title="Kargo takip numaralarını ve etiketleri çek"
-                            >
-                                <Truck className="w-3.5 h-3.5" />
-                                Kargo Çek
-                            </button>
-                        )}
-
-
-                        {/* CAMERA SCANNER TRIGGER (Mobile/Desktop) */}
+                        {/* CAMERA SCANNER TRIGGER */}
                         <button
                             onClick={() => setShowCamera(true)}
-                            className="p-2 bg-slate-900 text-white rounded-full hover:bg-slate-800 transition-colors shadow-sm"
+                            className="p-1.5 bg-slate-900 dark:bg-slate-800 border border-slate-700 text-white rounded-full hover:bg-slate-800 dark:hover:bg-slate-700 transition-colors shadow-sm shrink-0"
                             title="Kamera ile Barkod Tara"
                         >
-                            <ScanBarcode className="w-5 h-5" />
+                            <ScanBarcode className="w-4 h-4" />
                         </button>
 
                         <form action={async () => {
                             await logoutAction()
                         }}>
-                            <button className="p-2 text-red-500 hover:bg-red-50 rounded-full transition-colors" title="Çıkış Yap">
-                                <LogOut className="w-5 h-5" />
+                            <button className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-full transition-colors shrink-0" title="Çıkış Yap">
+                                <LogOut className="w-4 h-4" />
                             </button>
                         </form>
                     </div>
@@ -1636,11 +1552,132 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                             <span>Rulo</span>
                         </button>
 
-                        <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 text-slate-700 hover:bg-slate-100 rounded-md">
+                        <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md">
                             {mobileMenuOpen ? <X className="w-6 h-6" /> : <Settings className="w-6 h-6" />}
                         </button>
                     </div>
                 </header>
+
+                {/* Desktop Action Toolbar (Row 2: Order Creation & Integration Sync — Fits cleanly on 14" screens) */}
+                <div className="hidden md:flex flex-wrap items-center justify-between gap-1.5 px-3 lg:px-5 py-2 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 transition-colors">
+                    {/* Order & Warehouse Actions */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                            onClick={() => {
+                                setManualOrderInitialMode('standard')
+                                setIsManualOrderOpen(true)
+                            }}
+                            className="px-2.5 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                            title="Manuel sipariş oluştur"
+                        >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>Manuel Sipariş</span>
+                        </button>
+
+                        <button
+                            onClick={() => {
+                                setManualOrderInitialMode('sample')
+                                setIsManualOrderOpen(true)
+                            }}
+                            className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                            title="Örnek / Numune siparişi oluştur (Ölçüsüz, sadece kağıt türü)"
+                        >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            <span>Örnek Al</span>
+                        </button>
+
+                        <button
+                            onClick={() => {
+                                setManualOrderInitialMode('roll')
+                                setIsManualOrderOpen(true)
+                            }}
+                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                            title="Rulo siparişi oluştur (Ürün kodu, firma adı, adet)"
+                        >
+                            <Scroll className="w-3.5 h-3.5 shrink-0" />
+                            <span>Rulo Sipariş</span>
+                        </button>
+
+                        <button
+                            onClick={() => setIsMaterialOrderOpen(true)}
+                            className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                            title="Malzeme siparişi oluştur (Kağıt & Boya)"
+                        >
+                            <Boxes className="w-3.5 h-3.5 shrink-0" />
+                            <span>Malzemeler</span>
+                        </button>
+
+                        <button
+                            onClick={() => setIsWarehouseStockOpen(true)}
+                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs"
+                            title="Depo stoklarını ve iadeleri görüntüle / PDF yükle"
+                        >
+                            <Package className="w-3.5 h-3.5 shrink-0" />
+                            <span>Depo Stokları</span>
+                        </button>
+                    </div>
+
+                    {/* Integration & Cargo Sync Actions */}
+                    {(currentUser.role === 'admin' || (currentUser as any).allowedStatuses?.includes("MANUAL_SYNC")) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                                onClick={() => handleSafeAction(() => syncWooCommerceOrders(true), "WooCommerce senkronizasyonu...", "Senkronizasyon tamamlandı")}
+                                className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                title="WooCommerce'den son siparişleri manuel çek"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>Woo Çek</span>
+                            </button>
+
+                            <button
+                                onClick={() => handleSafeAction(() => syncPrintMarktOrders(true), "PrintMarkt senkronizasyonu...")}
+                                className="px-2.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                title="PrintMarkt.co'dan siparişleri manuel çek"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>PM Çek</span>
+                            </button>
+
+                            {currentUser.role === 'admin' && (
+                                <button
+                                    onClick={() => handleSafeAction(() => syncEtsyOrders(), "Etsy senkronizasyonu...", "Senkronizasyon tamamlandı")}
+                                    className="px-2.5 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                    title="Etsy'den son siparişleri manuel çek"
+                                >
+                                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Etsy Çek</span>
+                                </button>
+                            )}
+
+                            <button
+                                onClick={() => handleSafeAction(() => syncWayfairOrders(true), "Wayfair senkronizasyonu...", "Senkronizasyon tamamlandı")}
+                                className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                title="Wayfair'den son siparişleri manuel çek"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>Wayfair Çek</span>
+                            </button>
+
+                            <button
+                                onClick={() => handleSafeAction(() => syncShopifyOrders(true), "Shopify senkronizasyonu...", "Senkronizasyon tamamlandı")}
+                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                title="Shopify'dan son siparişleri manuel çek"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                <span>Shopify Çek</span>
+                            </button>
+
+                            <button
+                                onClick={() => handleSafeAction(() => syncCargoKargoEntegrator(), "Kargo entegrasyonu (MNG/DHL) kontrol ediliyor...")}
+                                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                                title="Kargo takip numaralarını ve etiketleri çek"
+                            >
+                                <Truck className="w-3.5 h-3.5 shrink-0" />
+                                <span>Kargo Çek</span>
+                            </button>
+                        </div>
+                    )}
+                </div>
 
                 {/* CAMERA SCANNER MODAL */}
                 {showCamera && (
@@ -1819,34 +1856,23 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                         </div>
                     </div>
                 )}
-                {/* Search Toolbar */}
-                <div className="px-6 py-4 bg-white dark:bg-slate-900 border-b dark:border-slate-800 flex items-center justify-between shrink-0 gap-4 transition-colors">
-                    <div className="relative w-full max-w-md">
+                {/* Mobile Search Toolbar (Desktop search is now integrated into Row 1 header) */}
+                <div className="md:hidden px-4 py-3 bg-white dark:bg-slate-900 border-b dark:border-slate-800 flex items-center justify-between shrink-0 gap-3 transition-colors">
+                    <div className="relative flex-1">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <Search className="h-5 w-5 text-slate-400" />
+                            <Search className="h-4 w-4 text-slate-400" />
                         </div>
                         <input
                             type="text"
                             placeholder="Sipariş ara (Müşteri, No, Tel, Barkod)..."
-                            className="block w-full pl-10 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg leading-5 bg-white dark:bg-slate-800 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out text-slate-900 dark:text-slate-100 font-medium"
+                            className="block w-full pl-9 pr-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg leading-5 bg-white dark:bg-slate-800 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm transition text-slate-900 dark:text-slate-100 font-medium"
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                         />
                     </div>
-
-
-                    <div className="flex items-center gap-4 text-sm text-slate-500">
-                        <form action={simulateWooCommerceOrder} className="hidden">
-                            <button className="flex items-center gap-2 px-3 py-1.5 bg-green-50 hover:bg-green-100 text-green-700 rounded-md transition-colors font-medium">
-                                <Plus className="w-4 h-4" />
-                                <span>Manuel Sipariş</span>
-                            </button>
-                        </form>
-
-                        <div className="hidden md:flex items-center gap-1">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">{filteredOrders.length}</span>
-                            <span>sipariş</span>
-                        </div>
+                    <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">{filteredOrders.length}</span>
+                        <span>sipariş</span>
                     </div>
                 </div>
 
