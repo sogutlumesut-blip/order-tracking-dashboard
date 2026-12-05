@@ -34,6 +34,7 @@ export interface OzonPosting {
         name?: string;
         phone?: string;
         email?: string;
+        customer_email?: string;
         address?: {
             address_tail?: string;
             city?: string;
@@ -155,9 +156,16 @@ export async function fetchOzonProductImages(
                 const data: any = await res.json();
                 const items = data.result?.items || data.items || [];
                 for (const it of items) {
-                    const img = it.primary_image || (Array.isArray(it.images) && it.images[0]) || "";
+                    // Ozon /v3/product/info/list returns primary_image as string[] (not string)
+                    const primaryImg = Array.isArray(it.primary_image)
+                        ? it.primary_image.find((u: any) => typeof u === "string" && u.trim().length > 0)
+                        : (typeof it.primary_image === "string" ? it.primary_image.trim() : "");
+                    const fallbackImg = Array.isArray(it.images)
+                        ? it.images.find((u: any) => typeof u === "string" && u.trim().length > 0)
+                        : "";
+                    const img = (primaryImg || fallbackImg || "").trim();
                     if (img && it.offer_id) {
-                        imageMap.set(it.offer_id, img);
+                        imageMap.set(String(it.offer_id), img);
                     }
                 }
             }
@@ -203,7 +211,7 @@ export async function fetchOzonOrders(
                     cutoff_from: new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString(),
                     cutoff_to: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
                 },
-                limit: 50,
+                limit: 100,
                 offset: 0,
                 with: {
                     analytics_data: true,
@@ -242,7 +250,7 @@ export async function fetchOzonOrders(
                     since: sinceDate,
                     to: toDate
                 },
-                limit: 50,
+                limit: 100,
                 offset: 0,
                 with: {
                     analytics_data: true,
@@ -295,11 +303,14 @@ export async function upsertOzonPosting(
         `Ozon Müşterisi #${posting.order_number || postingNumber.split('-')[0]}`;
 
     const customerPhone =
-        posting.addressee?.phone ||
-        posting.customer?.phone ||
+        posting.addressee?.phone?.trim() ||
+        posting.customer?.phone?.trim() ||
         null;
 
-    const customerEmail = posting.customer?.email || null;
+    const customerEmail =
+        posting.customer?.customer_email?.trim() ||
+        posting.customer?.email?.trim() ||
+        null;
 
     // Address construction
     const addressParts: string[] = [];
@@ -342,17 +353,35 @@ export async function upsertOzonPosting(
         if (prod.currency_code) currency = prod.currency_code;
 
         const sku = prod.offer_id || (prod.sku ? String(prod.sku) : null);
+        const rawMappedImage: any = sku ? options.imageMap?.get(sku) : undefined;
         const resolvedImage =
-            (sku && options.imageMap?.get(sku)) ||
-            "https://placehold.co/600x400?text=Ozon+Urun";
+            (typeof rawMappedImage === "string" && rawMappedImage.trim())
+                ? rawMappedImage.trim()
+                : (Array.isArray(rawMappedImage) && typeof rawMappedImage[0] === "string" && rawMappedImage[0].trim())
+                    ? rawMappedImage[0].trim()
+                    : "https://placehold.co/600x400?text=Ozon+Urun";
+
+        // Parse dimensions (e.g. "200 270 см" or "400x270 cm") and material from product title if present
+        const prodName = prod.name || `Ozon Ürün (${sku || "No SKU"})`;
+        const dimMatch = prodName.match(/(\d{2,4})\s*[x×х\s]\s*(\d{2,4})\s*(?:см|cm)(?=$|[\s.,;)/])/i);
+        const parsedDimensions = dimMatch ? `${dimMatch[1]}x${dimMatch[2]} cm` : null;
+        const lowerName = prodName.toLowerCase();
+        let parsedMaterial: string | null = null;
+        if (lowerName.includes("флизелинов") || lowerName.includes("non-woven")) {
+            parsedMaterial = "Dokusuz Duvar Kağıdı";
+        } else if (lowerName.includes("самоклеющ") || lowerName.includes("peel")) {
+            parsedMaterial = "Kendinden Yapışkanlı";
+        } else if (lowerName.includes("винил") || lowerName.includes("vinyl")) {
+            parsedMaterial = "Vinil Duvar Kağıdı";
+        }
 
         return {
-            name: prod.name || `Ozon Ürün (${sku || "No SKU"})`,
+            name: prodName,
             sku: sku,
             quantity: qty,
             image_src: resolvedImage,
-            dimensions: null,
-            material: null
+            dimensions: parsedDimensions,
+            material: parsedMaterial
         };
     });
 
@@ -418,11 +447,13 @@ export async function upsertOzonPosting(
         return { success: true, isNew: false };
     }
 
-    // Determine status (Bekliyor (PrintMarkt) - pending_pm)
-    let orderStatus = options.defaultStatus || "pending_pm";
-    if (posting.status === "cancelled") {
-        orderStatus = "cancelled";
+    // Do not create brand-new pending orders for historical postings that are already delivered or cancelled
+    if (posting.status === "delivered" || posting.status === "cancelled") {
+        return { success: true, isNew: false };
     }
+
+    // Determine status (Bekliyor (PrintMarkt) - pending_pm)
+    const orderStatus = options.defaultStatus || "pending_pm";
 
     // Create New Order
     const newOrder = await db.order.create({

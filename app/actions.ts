@@ -4082,6 +4082,8 @@ export async function syncOzonOrders(force: boolean = false) {
 
         let importedCount = 0
         let updatedCount = 0
+        let failedCount = 0
+        let lastOrderError = ""
 
         for (const posting of postings) {
             try {
@@ -4094,14 +4096,22 @@ export async function syncOzonOrders(force: boolean = false) {
                     else updatedCount++
                 }
             } catch (err: any) {
-                console.error(`[OZON_SYNC_ORDER_ERR] #${posting.posting_number}:`, err.message)
+                failedCount++
+                lastOrderError = err?.message || String(err)
+                console.error(`[OZON_SYNC_ORDER_ERR] #${posting.posting_number}:`, lastOrderError)
+            }
+        }
+
+        if (failedCount > 0 && importedCount === 0 && updatedCount === 0) {
+            return {
+                error: `Ozon siparişleri kaydedilemedi (${failedCount} hata): ${lastOrderError.substring(0, 160)}`
             }
         }
 
         revalidatePath("/")
         return {
             success: true,
-            message: `Ozon senkronizasyonu tamamlandı. ${importedCount} yeni sipariş eklendi, ${updatedCount} sipariş güncellendi/kontrol edildi.`,
+            message: `Ozon senkronizasyonu tamamlandı. ${importedCount} yeni sipariş eklendi, ${updatedCount} sipariş kontrol edildi.${failedCount > 0 ? ` (${failedCount} hata)` : ""}`,
             count: importedCount
         }
     } catch (e: any) {
