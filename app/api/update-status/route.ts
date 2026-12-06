@@ -55,6 +55,37 @@ export async function POST(request: Request) {
             return permissions.move.includes(targetStatus);
         };
 
+        const isShippedStatus = (st?: string | null) => {
+            const raw = (st || "").toLowerCase();
+            const title = (statusMap.get(st || "") || "").toLowerCase();
+            return raw === "shipped" || title.includes("kargoland") || title.includes("shipped");
+        };
+
+        const triggerShopifyFulfill = (targetIds: number[], allowWithoutTracking: boolean) => {
+            if (process.env.DKM_DEMO_MODE === '1' || targetIds.length === 0) return;
+            (async () => {
+                try {
+                    const shopifyOrders = await db.order.findMany({
+                        where: {
+                            id: { in: targetIds },
+                            source: { in: ['shopify', 'shopify_2'] },
+                        },
+                        select: { id: true },
+                    });
+                    if (shopifyOrders.length === 0) return;
+                    const { fulfillShopifyOrder } = await import("@/lib/shopify");
+                    for (const so of shopifyOrders) {
+                        const res = await fulfillShopifyOrder(so.id, { allowWithoutTracking }).catch((err: any) => ({ error: err?.message }));
+                        if (res?.error) {
+                            console.warn(`[API_UPDATE_STATUS] Shopify fulfill warn #${so.id}:`, res.error);
+                        }
+                    }
+                } catch (err: any) {
+                    console.warn("[API_UPDATE_STATUS] Shopify fulfill batch error:", err?.message || err);
+                }
+            })();
+        };
+
         if (mode === 'single_status') {
             if (!hasMovePermission(status)) {
                 logToFile(`Blocked single_status: User lacks permission to move to ${status}`);
@@ -84,6 +115,10 @@ export async function POST(request: Request) {
                     }
                 })
             ]);
+
+            if (isShippedStatus(status)) {
+                triggerShopifyFulfill([numId], true);
+            }
         }
         else if (mode === 'bulk_status') {
             if (!hasMovePermission(status)) {
@@ -129,6 +164,10 @@ export async function POST(request: Request) {
                         data: activitiesData
                     })
                 ]);
+
+                if (isShippedStatus(status)) {
+                    triggerShopifyFulfill(numericIds, true);
+                }
             }
         }
         else if (mode === 'full_update') {
@@ -317,6 +356,12 @@ export async function POST(request: Request) {
                         });
                     }
                 }
+            }
+            // Auto-sync Shopify fulfillment if status moved to shipped OR tracking number was added/updated on a shipped order
+            const movedToShipped = isShippedStatus(order.status) && (!oldOrder || !isShippedStatus(oldOrder.status));
+            const trackingChanged = Boolean(order.trackingNumber && order.trackingNumber.trim() && oldOrder?.trackingNumber !== order.trackingNumber);
+            if (movedToShipped || (isShippedStatus(order.status) && trackingChanged)) {
+                triggerShopifyFulfill([id], movedToShipped);
             }
         }
 

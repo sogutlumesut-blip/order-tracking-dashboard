@@ -502,7 +502,7 @@ export async function updateOrderStatusV2(rawOrderId: any, status: string) {
             // SHOPIFY PUSH: If shipped, try to push tracking information back to Shopify
             if (order && order.source?.startsWith('shopify')) {
                 import("@/lib/shopify").then(({ fulfillShopifyOrder }) => {
-                    fulfillShopifyOrder(order.id).catch(e => console.warn('[SHOPIFY_SHIP_PUSH_ERR]', e.message));
+                    fulfillShopifyOrder(order.id, { allowWithoutTracking: true }).catch(e => console.warn('[SHOPIFY_SHIP_PUSH_ERR]', e.message));
                 }).catch(() => {});
             }
         }
@@ -574,10 +574,21 @@ export async function bulkUpdateOrderStatus(orderIds: number[], status: string) 
                 })
             ]);
 
-            // Background Etsy tracking push for shipped orders
-            if (status === 'shipped') {
+            // Background Etsy & Shopify tracking push for shipped orders
+            if (status === 'shipped' && process.env.DKM_DEMO_MODE !== '1') {
                 (async () => {
                     try {
+                        const shopifyOrders = await db.order.findMany({
+                            where: { id: { in: numericIds }, source: { in: ['shopify', 'shopify_2'] } },
+                            select: { id: true }
+                        });
+                        if (shopifyOrders.length > 0) {
+                            const { fulfillShopifyOrder } = await import("@/lib/shopify");
+                            for (const so of shopifyOrders) {
+                                await fulfillShopifyOrder(so.id, { allowWithoutTracking: true }).catch(() => {});
+                            }
+                        }
+
                         const etsyOrders = await db.order.findMany({
                             where: { id: { in: numericIds }, source: 'etsy', trackingNumber: { not: null } },
                             select: { id: true, externalId: true, trackingNumber: true }
@@ -1039,7 +1050,7 @@ export async function syncOrderCargoToShopifyAction(orderId: number) {
     if (!session) return { error: "Oturum kapalı" };
     try {
         const { fulfillShopifyOrder } = await import("@/lib/shopify");
-        return await fulfillShopifyOrder(orderId);
+        return await fulfillShopifyOrder(orderId, { allowWithoutTracking: true });
     } catch (e: any) {
         return { error: e.message };
     }
@@ -2292,7 +2303,7 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
             if (validShipments.length === 0) continue;
 
             const platformIds = validShipments.map((s: any) => String(s.platform_id));
-            const targetBarcodes = platformIds.map((id: string) => `WC-${id}`).concat(platformIds);
+            const targetBarcodes = platformIds.flatMap((id: string) => [`WC-${id}`, `SHOP-${id}`, `SHOP2-${id}`, id]);
 
             // Fetch all matching orders in one bulk query
             const dbOrders = await db.order.findMany({
@@ -2303,6 +2314,7 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
                 },
                 select: {
                     id: true,
+                    source: true,
                     barcode: true,
                     cargoTrackingNumber: true,
                     cargoBarcode: true,
@@ -2323,18 +2335,24 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
 
                 if (!trackingNum && !barcode && !ship.status) continue;
 
-                // Try WC- platform_id first, then raw platform_id
-                let order = ordersMap.get(`WC-${platformId}`) || ordersMap.get(platformId);
+                // Try WC-, SHOP-, SHOP2-, then raw platform_id
+                let order =
+                    ordersMap.get(`WC-${platformId}`) ||
+                    ordersMap.get(`SHOP-${platformId}`) ||
+                    ordersMap.get(`SHOP2-${platformId}`) ||
+                    ordersMap.get(platformId);
 
                 if (order) {
                     const needsTrackingUpdate = order.cargoTrackingNumber !== trackingNum || order.cargoBarcode !== barcode || order.cargoLabelPdf !== printUrl;
 
                     if (needsTrackingUpdate) {
+                        const cleanTrack = (trackingNum || (barcode && !String(barcode).startsWith('^XA') ? barcode : '')) || undefined;
                         await db.order.update({
                             where: { id: order.id },
                             data: {
                                 cargoTrackingNumber: trackingNum || undefined,
                                 cargoBarcode: barcode || undefined,
+                                trackingNumber: cleanTrack || undefined,
                                 cargoLabelPdf: printUrl,
                                 hasCargoPdf: printUrl ? true : false,
                                 updatedAt: order.updatedAt
@@ -2342,6 +2360,15 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
                         });
 
                         updatedCount++;
+
+                        if (order.source?.startsWith('shopify') && cleanTrack) {
+                            import("@/lib/shopify").then(({ fulfillShopifyOrder }) => {
+                                fulfillShopifyOrder(order.id, {
+                                    trackingNumber: String(cleanTrack),
+                                    company: 'DHL eCommerce',
+                                }).catch(e => console.warn('[KARGO_SYNC_SHOPIFY_ERR]', e.message));
+                            }).catch(() => {});
+                        }
                     }
                 }
             }

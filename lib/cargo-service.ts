@@ -105,9 +105,11 @@ export async function generateDHLShipment(orderId: number, actorName: string, by
                 });
                 if (fulfillRes?.error) {
                     console.warn('[AUTO_SHOPIFY_FULFILL_WARN]', fulfillRes.error);
+                    await logActivity(orderId, 'Shopify Kargo Entegrasyonu', 'CARGO_ERROR', `Shopify otomatik kargo bildirimi başarısız: ${fulfillRes.error}`);
                 }
             } catch (e: any) {
                 console.warn('[AUTO_SHOPIFY_FULFILL_ERR]', e.message);
+                await logActivity(orderId, 'Shopify Kargo Entegrasyonu', 'CARGO_ERROR', `Shopify otomatik kargo bildirimi hatası: ${e.message}`);
             }
         }
 

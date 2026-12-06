@@ -23,13 +23,14 @@ export async function POST(req: Request) {
         }
 
         // Logic to update DB
-        // 1. Find Order
-        // Try WC-ID first
-        let order = await db.order.findUnique({ where: { barcode: `WC-${platformId}` } })
-
-        if (!order && platformId) {
-            order = await db.order.findUnique({ where: { barcode: platformId } })
-        }
+        // 1. Find Order (WC, SHOP, SHOP2, or raw barcode)
+        let order = await db.order.findFirst({
+            where: {
+                barcode: {
+                    in: platformId ? [`WC-${platformId}`, `SHOP-${platformId}`, `SHOP2-${platformId}`, platformId] : []
+                }
+            }
+        })
 
         // If still not found and we have a barcode, try matching cargoBarcode? (Unlikely to be stored yet)
 
@@ -68,6 +69,17 @@ export async function POST(req: Request) {
                     details: activityDetails
                 }
             });
+
+            // Auto-fulfill Shopify order when Kargo Entegrator webhook delivers tracking/barcode
+            const cleanTrack = (trackingNumber || (barcode && !String(barcode).startsWith('^XA') ? barcode : '')) || '';
+            if (order.source?.startsWith('shopify') && cleanTrack && process.env.DKM_DEMO_MODE !== '1') {
+                import('@/lib/shopify').then(({ fulfillShopifyOrder }) => {
+                    fulfillShopifyOrder(order.id, {
+                        trackingNumber: String(cleanTrack),
+                        company: 'DHL eCommerce',
+                    }).catch(e => console.warn('[KARGO_WEBHOOK_SHOPIFY_ERR]', e.message));
+                }).catch(() => {});
+            }
 
             // revalidatePath("/") // Commented out to prevent slow webhook responses
             return NextResponse.json({ success: true, message: "Order updated via Webhook" })

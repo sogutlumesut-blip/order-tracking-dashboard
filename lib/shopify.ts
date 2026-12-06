@@ -879,6 +879,7 @@ export async function fulfillShopifyOrder(
         company?: string;
         trackingUrl?: string;
         notifyCustomer?: boolean;
+        allowWithoutTracking?: boolean;
     }
 ) {
     try {
@@ -919,8 +920,19 @@ export async function fulfillShopifyOrder(
             return { error: 'Shopify mağaza bağlantı bilgileri eksik.' };
         }
 
-        const trackingNumber = (options?.trackingNumber || order.cargoBarcode || order.cargoTrackingNumber || order.trackingNumber || '').trim();
-        if (!trackingNumber) {
+        // Ignore raw ZPL barcode strings (^XA...) when resolving tracking number
+        const rawCandidates = [
+            options?.trackingNumber,
+            order.cargoTrackingNumber,
+            order.trackingNumber,
+            order.cargoBarcode,
+        ];
+        const trackingNumber =
+            rawCandidates
+                .map((v) => (typeof v === 'string' ? v.trim() : ''))
+                .find((v) => v.length > 0 && !v.startsWith('^XA')) || '';
+
+        if (!trackingNumber && !options?.allowWithoutTracking) {
             return { error: 'Kargo takip numarası veya barkod bulunamadı.' };
         }
 
@@ -986,17 +998,28 @@ export async function fulfillShopifyOrder(
         const foJson = await foRes.json();
         const fulfillmentOrders = foJson.fulfillment_orders || [];
 
-        // Find open or in-progress fulfillment order
-        const openFo = fulfillmentOrders.find((fo: any) => fo.status === 'open' || fo.status === 'in_progress');
+        // Find all open or in-progress fulfillment orders
+        const openFos = fulfillmentOrders.filter((fo: any) => fo.status === 'open' || fo.status === 'in_progress');
 
-        const company = options?.company || 'DHL eCommerce';
-        const trackingUrl = options?.trackingUrl || `https://kargotakip.dhl.com/?barkod=${trackingNumber}`;
+        const isUps = trackingNumber.toUpperCase().startsWith('1Z');
+        const company = options?.company || (isUps ? 'UPS' : 'DHL eCommerce');
+        const trackingUrl =
+            options?.trackingUrl ||
+            (trackingNumber
+                ? isUps
+                    ? `https://www.ups.com/track?tracknum=${trackingNumber}`
+                    : `https://kargotakip.dhl.com/?barkod=${trackingNumber}`
+                : undefined);
         const notifyCustomer = options?.notifyCustomer !== false;
 
-        if (!openFo) {
-            // If already fulfilled, attempt to update tracking info on existing fulfillments
+        if (openFos.length === 0) {
+            // If already fulfilled and we have a new/different tracking number, update tracking info
             const fulfillments = orderData.fulfillments || [];
-            if (fulfillments.length > 0) {
+            if (trackingNumber && fulfillments.length > 0) {
+                const existingTracking = String(fulfillments[0].tracking_number || '').trim();
+                if (existingTracking === trackingNumber) {
+                    return { success: true, alreadyFulfilled: true, message: `Bu sipariş Shopify üzerinde zaten gönderildi (${trackingNumber}).` };
+                }
                 const fulfillmentId = fulfillments[0].id;
                 const updateTrackingRes = await fetch(`https://${cleanDomain}/admin/api/2024-01/fulfillments/${fulfillmentId}/update_tracking.json`, {
                     method: 'POST',
@@ -1010,7 +1033,7 @@ export async function fulfillShopifyOrder(
                             tracking_info: {
                                 number: trackingNumber,
                                 company,
-                                url: trackingUrl,
+                                ...(trackingUrl ? { url: trackingUrl } : {}),
                             },
                         },
                     }),
@@ -1027,26 +1050,24 @@ export async function fulfillShopifyOrder(
                     return { success: true, message: `Shopify'daki kargo takip numarası güncellendi: ${trackingNumber}` };
                 }
             }
-            return { success: true, message: 'Bu sipariş Shopify üzerinde zaten gönderildi olarak işaretlenmiş.' };
+            return { success: true, alreadyFulfilled: true, message: 'Bu sipariş Shopify üzerinde zaten gönderildi olarak işaretlenmiş.' };
         }
 
-        // 3. Create fulfillment via Fulfillment Order
-        const fulfillPayload = {
-            fulfillment: {
-                message: 'Siparişiniz kargoya verildi.',
-                notify_customer: notifyCustomer,
-                tracking_info: {
-                    number: trackingNumber,
-                    company,
-                    url: trackingUrl,
-                },
-                line_items_by_fulfillment_order: [
-                    {
-                        fulfillment_order_id: openFo.id,
-                    },
-                ],
-            },
+        // 3. Create fulfillment via Fulfillment Order(s)
+        const fulfillmentBody: any = {
+            message: 'Siparişiniz kargoya verildi.',
+            notify_customer: notifyCustomer,
+            line_items_by_fulfillment_order: openFos.map((fo: any) => ({
+                fulfillment_order_id: fo.id,
+            })),
         };
+        if (trackingNumber) {
+            fulfillmentBody.tracking_info = {
+                number: trackingNumber,
+                company,
+                ...(trackingUrl ? { url: trackingUrl } : {}),
+            };
+        }
 
         const createFulfillRes = await fetch(`https://${cleanDomain}/admin/api/2024-01/fulfillments.json`, {
             method: 'POST',
@@ -1054,12 +1075,20 @@ export async function fulfillShopifyOrder(
                 'X-Shopify-Access-Token': effectiveToken,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify(fulfillPayload),
+            body: JSON.stringify({ fulfillment: fulfillmentBody }),
         });
 
         if (!createFulfillRes.ok) {
             const errText = await createFulfillRes.text();
             console.error('[SHOPIFY_FULFILL_ERR] Failed to create fulfillment:', errText);
+            await db.orderActivity.create({
+                data: {
+                    orderId: order.id,
+                    author: 'Shopify Kargo Entegrasyonu',
+                    action: 'CARGO_ERROR',
+                    details: `Shopify Gönderim Hatası: ${errText.substring(0, 200)}`,
+                },
+            }).catch(() => {});
             return { error: `Shopify Gönderim Hatası: ${errText}` };
         }
 
@@ -1068,13 +1097,17 @@ export async function fulfillShopifyOrder(
                 orderId: order.id,
                 author: 'Shopify Kargo Entegrasyonu',
                 action: 'CARGO_SUCCESS',
-                details: `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı. Takip No: ${trackingNumber} (${company})`,
+                details: trackingNumber
+                    ? `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı. Takip No: ${trackingNumber} (${company})`
+                    : `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı.`,
             },
         });
 
         return {
             success: true,
-            message: `Sipariş #${order.externalId} Shopify'da başarıyla Gönderildi olarak işaretlendi ve kargo takip numarası (${trackingNumber}) eklendi!`,
+            message: trackingNumber
+                ? `Sipariş #${order.externalId} Shopify'da başarıyla Gönderildi olarak işaretlendi ve kargo takip numarası (${trackingNumber}) eklendi!`
+                : `Sipariş #${order.externalId} Shopify'da başarıyla Gönderildi olarak işaretlendi!`,
         };
     } catch (err: any) {
         console.error('[SHOPIFY_FULFILL_EXCEPTION]', err);
