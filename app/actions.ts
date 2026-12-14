@@ -1,4 +1,5 @@
 "use server"
+import { withPrintMarktStatusSync, flushPrintMarktStatuses } from "@/lib/printmarkt-status-sync"
 import { db } from "@/lib/prisma"
 import { Prisma } from "@prisma/client"
 import { autoCompleteOldOrders } from "@/lib/auto-complete"
@@ -452,7 +453,7 @@ export async function updateOrderStatusV2(rawOrderId: any, status: string) {
 
         // DB UPDATE
         console.log(`[DB_UPDATE] Attempting update for Order #${orderId} to status: ${status}`);
-        const updateResult = await db.order.update({
+        const updateResult = await withPrintMarktStatusSync(db, [orderId], session?.user?.id, async (tx) => tx.order.update({
             where: { id: orderId },
             data: {
                 status,
@@ -460,7 +461,7 @@ export async function updateOrderStatusV2(rawOrderId: any, status: string) {
                 assignedTo: user,
                 updatedAt: new Date()
             }
-        })
+        }))
 
         if (!updateResult) {
             console.error(`[DB_UPDATE] Prisma update returned null for #${orderId}`);
@@ -521,6 +522,7 @@ export async function updateOrderStatusV2(rawOrderId: any, status: string) {
         //     revalidatePath("/")
         // } catch (e) { }
 
+        if (session?.user?.id) await flushPrintMarktStatuses(db,{limit:1,timeoutMs:2000}).catch(()=>{});
         return { success: true, id: orderId, status: status, v: "3.6.6.7" }
     } catch (e: any) {
         console.error("updateOrderStatus CRITICAL ERROR:", e)
@@ -554,8 +556,8 @@ export async function bulkUpdateOrderStatus(orderIds: number[], status: string) 
         
         if (numericIds.length > 0) {
             // High performance batch execution
-            await db.$transaction([
-                db.order.updateMany({
+            await withPrintMarktStatusSync(db, numericIds, session?.user?.id, async (tx) => Promise.all([
+                tx.order.updateMany({
                     where: { id: { in: numericIds } },
                     data: {
                         status,
@@ -564,7 +566,7 @@ export async function bulkUpdateOrderStatus(orderIds: number[], status: string) 
                         updatedAt: new Date()
                     }
                 }),
-                db.orderActivity.createMany({
+                tx.orderActivity.createMany({
                     data: numericIds.map(id => ({
                         orderId: id,
                         author: user,
@@ -572,7 +574,7 @@ export async function bulkUpdateOrderStatus(orderIds: number[], status: string) 
                         details: `Toplu durum değişikliği: ${status}`
                     }))
                 })
-            ]);
+            ]));
 
             // Background Etsy & Shopify tracking push for shipped orders
             if (status === 'shipped' && process.env.DKM_DEMO_MODE !== '1') {
@@ -622,6 +624,7 @@ export async function bulkUpdateOrderStatus(orderIds: number[], status: string) 
         serverLog(`[BULK_MOVE] END: ${numericIds.length}/${orderIds.length} in ${Date.now() - startTime}ms`);
 
         // revalidatePath("/");
+        if (session?.user?.id) await flushPrintMarktStatuses(db,{limit:1,timeoutMs:2000}).catch(()=>{});
         return { success: true, count: numericIds.length };
     } catch (e: any) {
         serverLog(`[BULK_MOVE] FATAL: ${e.message}`);
@@ -796,7 +799,7 @@ export async function updateOrderDetails(rawOrder: any) {
             }
         }
 
-        const result = await db.order.update({
+        const result = await withPrintMarktStatusSync(db, [order.id], session?.user?.id, async (tx) => tx.order.update({
             where: { id: order.id },
             data: {
                 labels: typeof order.labels === 'string' ? order.labels : JSON.stringify(order.labels),
@@ -814,7 +817,7 @@ export async function updateOrderDetails(rawOrder: any) {
                 invoiceStatus: order.invoiceStatus,
                 invoiceUrl: order.invoiceUrl
             }
-        })
+        }))
 
         if (!result) throw new Error("Database update failed");
 
@@ -830,6 +833,7 @@ export async function updateOrderDetails(rawOrder: any) {
 
         // revalidatePath("/")
         // revalidatePath("/") Removed to prevent timeouts on DigitalOcean
+        if (session?.user?.id) await flushPrintMarktStatuses(db,{limit:1,timeoutMs:2000}).catch(()=>{});
         return { success: true }
     } catch (e: any) {
         console.error("updateOrderDetails ERROR:", e)

@@ -819,6 +819,7 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
 
             if (!response.ok || (res && res.error)) throw new Error(res?.error || "API Hatası")
 
+            if (res.printmarkt_sync?.pending) toast.warning("PrintMarkt eşitlemesi bekliyor. Sipariş hareketlerinden durumu takip edebilirsiniz.", {id:"printmarkt-status-sync"});
             toast.success(`Sipariş #${activeId} durumu güncellendi (v3.6.6.45)`)
 
             // DEMO MODE: Taslak sütununa taşındığında otomatik taslak motorunu tetikle
@@ -1030,6 +1031,7 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                 });
                 const res = await response.json();
                 if (!response.ok || (res && res.error)) throw new Error(res?.error || "API Hatası")
+            if (res.printmarkt_sync?.pending) toast.warning("PrintMarkt eşitlemesi bekliyor. Sipariş hareketlerinden durumu takip edebilirsiniz.", {id:"printmarkt-status-sync"});
                 toast.success(successMessage)
             } catch (e) {
                 toast.error("Durum güncellenemedi")
@@ -1139,6 +1141,7 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
                 });
 
                 const result = await response.json();
+                if (result.printmarkt_sync?.pending) toast.warning("PrintMarkt eşitlemesi bekliyor. Sipariş hareketlerinden durumu takip edebilirsiniz.", {id:"printmarkt-status-sync"});
                 if (!response.ok) result.success = false; // Normalizing for the loop logic
 
                 if (result.success) {
@@ -1201,6 +1204,7 @@ export function KanbanBoard({ initialOrders, currentUser, cols, tags, isDemoMode
             if (!response.ok || (res && res.error)) throw new Error(res?.error || "API Hatası")
 
             interactionLocks.current[String(updatedOrder.id)] = Date.now()
+            if (res.printmarkt_sync?.pending) toast.warning("PrintMarkt eşitlemesi bekliyor. Sipariş hareketlerinden durumu takip edebilirsiniz.", {id:"printmarkt-status-sync"});
             toast.success("Sipariş güncellendi")
         } catch (error: any) {
             console.error("Update failed:", error)

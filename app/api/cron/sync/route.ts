@@ -1,3 +1,5 @@
+import { db } from "@/lib/prisma";
+import { flushPrintMarktStatuses } from "@/lib/printmarkt-status-sync";
 import { NextResponse } from "next/server";
 import { syncWooCommerceOrders, syncPrintMarktOrders, syncEtsyOrders, syncWayfairOrders, syncShopifyOrders, syncCargoKargoEntegrator, syncOzonOrders, syncFaireOrders } from "@/app/actions";
 
@@ -23,11 +25,12 @@ export async function GET(req: Request) {
         }
         globalForCron.cronLastPmSyncTime = now;
         try {
+            const statusRes = await flushPrintMarktStatuses(db).catch(()=>({sent:0,pending:1}));
             const pmRes = await syncPrintMarktOrders(false, undefined, true).catch(err => ({ error: err.message }));
             return NextResponse.json({
                 success: true,
                 timestamp: new Date().toISOString(),
-                results: { printmarkt: pmRes }
+                results: { printmarkt: pmRes, printmarkt_status: statusRes }
             });
         } catch (e: any) {
             return NextResponse.json({ error: e.message }, { status: 500 });
@@ -48,6 +51,7 @@ export async function GET(req: Request) {
     try {
         console.log("[CRON] Periodic Sync started...");
         
+        const statusRes = await flushPrintMarktStatuses(db).catch(()=>({sent:0,pending:1}));
         // 1. Run PrintMarkt sync (highest priority)
         const pmRes = await syncPrintMarktOrders(false).catch(err => ({ error: err.message }));
         
@@ -80,6 +84,7 @@ export async function GET(req: Request) {
             timestamp: new Date().toISOString(),
             results: {
                 printmarkt: pmRes,
+                printmarkt_status: statusRes,
                 shopify: shopifyRes,
                 woocommerce: wcRes,
                 wayfair: wfRes,

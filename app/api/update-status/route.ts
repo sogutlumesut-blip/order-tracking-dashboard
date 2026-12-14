@@ -1,3 +1,4 @@
+import { withPrintMarktStatusSync, flushPrintMarktStatuses } from "@/lib/printmarkt-status-sync"
 
 import { db } from "@/lib/prisma"
 import { NextResponse } from "next/server"
@@ -101,12 +102,12 @@ export async function POST(request: Request) {
             const oldStatusTitle = oldOrder ? (statusMap.get(oldOrder.status) || oldOrder.status) : "Bilinmeyen";
             const newStatusTitle = statusMap.get(status) || status;
 
-            await db.$transaction([
-                db.order.update({
+            await withPrintMarktStatusSync(db, [numId], session?.user?.id, async (tx) => Promise.all([
+                tx.order.update({
                     where: { id: numId },
                     data: { status, updatedAt: new Date(), hasNotification: true }
                 }),
-                db.orderActivity.create({
+                tx.orderActivity.create({
                     data: { 
                         orderId: numId, 
                         author: user, 
@@ -114,7 +115,7 @@ export async function POST(request: Request) {
                         details: `Sipariş durumu değiştirildi: '${oldStatusTitle}' -> '${newStatusTitle}'` 
                     }
                 })
-            ]);
+            ]));
 
             if (isShippedStatus(status)) {
                 triggerShopifyFulfill([numId], true);
@@ -151,8 +152,8 @@ export async function POST(request: Request) {
                 });
 
                 // Batch update orders and batch insert activities in a single transaction
-                await db.$transaction([
-                    db.order.updateMany({
+                await withPrintMarktStatusSync(db, numericIds, session?.user?.id, async (tx) => Promise.all([
+                    tx.order.updateMany({
                         where: { id: { in: numericIds } },
                         data: {
                             status,
@@ -160,10 +161,10 @@ export async function POST(request: Request) {
                             hasNotification: true
                         }
                     }),
-                    db.orderActivity.createMany({
+                    tx.orderActivity.createMany({
                         data: activitiesData
                     })
-                ]);
+                ]));
 
                 if (isShippedStatus(status)) {
                     triggerShopifyFulfill(numericIds, true);
@@ -266,7 +267,7 @@ export async function POST(request: Request) {
                 });
             }
 
-            await db.order.update({
+            await withPrintMarktStatusSync(db, [id], session?.user?.id, async (tx) => tx.order.update({
                 where: { id },
                 data: {
                     labels: typeof order.labels === 'string' ? order.labels : JSON.stringify(order.labels),
@@ -285,7 +286,7 @@ export async function POST(request: Request) {
                     hasNotification: true,
                     updatedAt: new Date()
                 }
-            });
+            }));
 
             // Smart Item Preservation & Sync (Do not wipe images!)
             if (order.items && Array.isArray(order.items) && oldOrder) {
@@ -367,7 +368,10 @@ export async function POST(request: Request) {
 
         logToFile("SUCCESS");
         // revalidatePath("/"); // Commented out to prevent database query bottleneck and team chat lag
-        return NextResponse.json({ success: true });
+        const printmarktSync = session?.user?.id
+            ? await flushPrintMarktStatuses(db,{limit:1,timeoutMs:2000}).catch(()=>({sent:0,pending:1}))
+            : undefined;
+        return NextResponse.json({ success: true, printmarkt_sync: printmarktSync });
 
     } catch (e: any) {
         logToFile(`CRITICAL ERR: ${e.message}`);
