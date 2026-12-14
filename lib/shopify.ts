@@ -1002,13 +1002,15 @@ export async function fulfillShopifyOrder(
         const openFos = fulfillmentOrders.filter((fo: any) => fo.status === 'open' || fo.status === 'in_progress');
 
         const isUps = trackingNumber.toUpperCase().startsWith('1Z');
-        const company = options?.company || (isUps ? 'UPS' : 'DHL eCommerce');
+        const company = options?.company || (isUps ? 'UPS' : isStore2 ? 'DHL eCommerce' : undefined);
         const trackingUrl =
             options?.trackingUrl ||
             (trackingNumber
                 ? isUps
                     ? `https://www.ups.com/track?tracknum=${trackingNumber}`
-                    : `https://kargotakip.dhl.com/?barkod=${trackingNumber}`
+                    : isStore2
+                        ? `https://kargotakip.dhl.com/?barkod=${trackingNumber}`
+                        : undefined
                 : undefined);
         const notifyCustomer = options?.notifyCustomer !== false;
 
@@ -1032,7 +1034,7 @@ export async function fulfillShopifyOrder(
                             notify_customer: notifyCustomer,
                             tracking_info: {
                                 number: trackingNumber,
-                                company,
+                                ...(company ? { company } : {}),
                                 ...(trackingUrl ? { url: trackingUrl } : {}),
                             },
                         },
@@ -1044,7 +1046,7 @@ export async function fulfillShopifyOrder(
                             orderId: order.id,
                             author: 'Shopify Kargo Entegrasyonu',
                             action: 'CARGO_SUCCESS',
-                            details: `Shopify'daki kargo takip bilgisi güncellendi: ${trackingNumber} (${company})`,
+                            details: `Shopify'daki kargo takip bilgisi güncellendi: ${trackingNumber}${company ? ` (${company})` : ''}`,
                         },
                     });
                     return { success: true, message: `Shopify'daki kargo takip numarası güncellendi: ${trackingNumber}` };
@@ -1064,7 +1066,7 @@ export async function fulfillShopifyOrder(
         if (trackingNumber) {
             fulfillmentBody.tracking_info = {
                 number: trackingNumber,
-                company,
+                ...(company ? { company } : {}),
                 ...(trackingUrl ? { url: trackingUrl } : {}),
             };
         }
@@ -1098,7 +1100,7 @@ export async function fulfillShopifyOrder(
                 author: 'Shopify Kargo Entegrasyonu',
                 action: 'CARGO_SUCCESS',
                 details: trackingNumber
-                    ? `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı. Takip No: ${trackingNumber} (${company})`
+                    ? `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı. Takip No: ${trackingNumber}${company ? ` (${company})` : ''}`
                     : `Sipariş Shopify'da Gönderildi (Fulfilled) yapıldı.`,
             },
         });

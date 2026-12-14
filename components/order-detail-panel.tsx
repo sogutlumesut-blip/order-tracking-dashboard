@@ -2106,110 +2106,112 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                         </button>
                                     )}
 
-                                    <button
-                                        onClick={async () => {
-                                            // BROWSER POPUP BLOCKER FIX: Open tab synchronously before async operations
-                                            const newTab = window.open('about:blank', '_blank');
-                                            if (newTab) {
-                                                newTab.document.write("<html><head><title>DHL Yükleniyor...</title></head><body style='font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#f8fafc;color:#334155;'><div style='width:40px;height:40px;border:4px solid #cbd5e1;border-top-color:#3b82f6;border-radius:50%;animation:spin 1s linear infinite;'></div><h2 style='margin-top:20px'>Kargo etiketi oluşturuluyor, lütfen bekleyin...</h2><style>@keyframes spin{to{transform:rotate(360deg)}}</style></body></html>");
-                                                newTab.document.close();
-                                            }
-
-                                            if (!formData.city || formData.city.trim() === "") {
-                                                try { if (newTab) newTab.close(); } catch(e) {}
-                                                toast.error("Lütfen 'DHL Çıkar' butonuna basmadan önce İlçe / İl alanını doldurunuz.");
-                                                return;
-                                            }
-
-                                            // Auto-normalize city and district (e.g. "istanbul kadıköy" -> "Kadıköy / İstanbul")
-                                            const locParsed = parseTurkishCityAndDistrict(formData.city, formData.address);
-                                            let currentCity = formData.city;
-                                            if (locParsed && locParsed.formattedCity && locParsed.formattedCity !== formData.city) {
-                                                currentCity = locParsed.formattedCity;
-                                                formData.city = locParsed.formattedCity;
-                                            }
-
-                                            const toastId = toast.loading("DHL oluşturuluyor...");
-                                            try {
-                                                if (isModified) {
-                                                    updateOrderDetails({ ...formData, city: currentCity }).catch(() => {});
-                                                    setIsModified(false);
+                                    {!(formData.source === 'shopify' || formData.barcode?.startsWith('SHOP-')) && (
+                                        <button
+                                            onClick={async () => {
+                                                // BROWSER POPUP BLOCKER FIX: Open tab synchronously before async operations
+                                                const newTab = window.open('about:blank', '_blank');
+                                                if (newTab) {
+                                                    newTab.document.write("<html><head><title>DHL Yükleniyor...</title></head><body style='font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#f8fafc;color:#334155;'><div style='width:40px;height:40px;border:4px solid #cbd5e1;border-top-color:#3b82f6;border-radius:50%;animation:spin 1s linear infinite;'></div><h2 style='margin-top:20px'>Kargo etiketi oluşturuluyor, lütfen bekleyin...</h2><style>@keyframes spin{to{transform:rotate(360deg)}}</style></body></html>");
+                                                    newTab.document.close();
                                                 }
-                                                // Use standard fetch instead of Server Action to prevent Next.js connection hanging / action-hash bugs
-                                                const timeoutPromise = new Promise<{error: string}>((_, reject) => 
-                                                    setTimeout(() => reject(new Error("Kargo Entegratör yanıt vermedi (Zaman Aşımı). Lütfen tekrar deneyin.")), 25000)
-                                                );
-                                                
-                                                const fetchPromise = fetch('/api/dhl-create', {
-                                                    method: 'POST',
-                                                    headers: { 'Content-Type': 'application/json' },
-                                                    body: JSON.stringify({ 
-                                                        orderId: formData.id,
-                                                        city: currentCity,
-                                                        address: formData.address,
-                                                        customer: formData.customer,
-                                                        phone: formData.phone
-                                                    })
-                                                }).then(r => r.json());
 
-                                                const res = await Promise.race([
-                                                    fetchPromise,
-                                                    timeoutPromise
-                                                ]) as any;
-
-                                                if (res && res.error) {
+                                                if (!formData.city || formData.city.trim() === "") {
                                                     try { if (newTab) newTab.close(); } catch(e) {}
-                                                    toast.error(res.error, { id: toastId });
+                                                    toast.error("Lütfen 'DHL Çıkar' butonuna basmadan önce İlçe / İl alanını doldurunuz.");
                                                     return;
                                                 }
 
-                                                // Skip extra DB query to save ~0.5 - 1 second round trip latency!
-                                                const updatedOrder = res.success ? {
-                                                    cargoBarcode: res.cargoBarcode,
-                                                    cargoTrackingNumber: res.cargoTrackingNumber
-                                                } : null;
+                                                // Auto-normalize city and district (e.g. "istanbul kadıköy" -> "Kadıköy / İstanbul")
+                                                const locParsed = parseTurkishCityAndDistrict(formData.city, formData.address);
+                                                let currentCity = formData.city;
+                                                if (locParsed && locParsed.formattedCity && locParsed.formattedCity !== formData.city) {
+                                                    currentCity = locParsed.formattedCity;
+                                                    formData.city = locParsed.formattedCity;
+                                                }
 
-                                                if (updatedOrder && updatedOrder.cargoBarcode) {
-                                                    const pdfUrl = `/api/cargo-label/${formData.id}`;
-                                                    try {
-                                                        if (newTab) {
-                                                            newTab.location.href = pdfUrl;
-                                                        } else {
-                                                            window.location.href = pdfUrl; 
-                                                        }
-                                                    } catch (e) {
-                                                        // Fallback if Safari blocks the location change
-                                                        window.location.href = pdfUrl;
+                                                const toastId = toast.loading("DHL oluşturuluyor...");
+                                                try {
+                                                    if (isModified) {
+                                                        updateOrderDetails({ ...formData, city: currentCity }).catch(() => {});
+                                                        setIsModified(false);
+                                                    }
+                                                    // Use standard fetch instead of Server Action to prevent Next.js connection hanging / action-hash bugs
+                                                    const timeoutPromise = new Promise<{error: string}>((_, reject) => 
+                                                        setTimeout(() => reject(new Error("Kargo Entegratör yanıt vermedi (Zaman Aşımı). Lütfen tekrar deneyin.")), 25000)
+                                                    );
+                                                    
+                                                    const fetchPromise = fetch('/api/dhl-create', {
+                                                        method: 'POST',
+                                                        headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ 
+                                                            orderId: formData.id,
+                                                            city: currentCity,
+                                                            address: formData.address,
+                                                            customer: formData.customer,
+                                                            phone: formData.phone
+                                                        })
+                                                    }).then(r => r.json());
+
+                                                    const res = await Promise.race([
+                                                        fetchPromise,
+                                                        timeoutPromise
+                                                    ]) as any;
+
+                                                    if (res && res.error) {
+                                                        try { if (newTab) newTab.close(); } catch(e) {}
+                                                        toast.error(res.error, { id: toastId });
+                                                        return;
                                                     }
 
-                                                    // Reload to show the new data in the panel
-                                                    const updatedState = {
-                                                        ...formData,
-                                                        cargoBarcode: updatedOrder.cargoBarcode,
-                                                        cargoTrackingNumber: updatedOrder.cargoTrackingNumber || formData.cargoTrackingNumber,
-                                                        trackingNumber: updatedOrder.cargoTrackingNumber || formData.trackingNumber
-                                                    };
-                                                    setFormData(updatedState as Order);
-                                                    if (onUpdate) onUpdate(updatedState as Order);
-                                                    router.refresh();
-                                                    toast.dismiss(toastId);
-                                                    toast.success("DHL Etiketi başarıyla oluşturuldu ve yazdırılıyor!");
-                                                } else {
-                                                    router.refresh();
+                                                    // Skip extra DB query to save ~0.5 - 1 second round trip latency!
+                                                    const updatedOrder = res.success ? {
+                                                        cargoBarcode: res.cargoBarcode,
+                                                        cargoTrackingNumber: res.cargoTrackingNumber
+                                                    } : null;
+
+                                                    if (updatedOrder && updatedOrder.cargoBarcode) {
+                                                        const pdfUrl = `/api/cargo-label/${formData.id}`;
+                                                        try {
+                                                            if (newTab) {
+                                                                newTab.location.href = pdfUrl;
+                                                            } else {
+                                                                window.location.href = pdfUrl; 
+                                                            }
+                                                        } catch (e) {
+                                                            // Fallback if Safari blocks the location change
+                                                            window.location.href = pdfUrl;
+                                                        }
+
+                                                        // Reload to show the new data in the panel
+                                                        const updatedState = {
+                                                            ...formData,
+                                                            cargoBarcode: updatedOrder.cargoBarcode,
+                                                            cargoTrackingNumber: updatedOrder.cargoTrackingNumber || formData.cargoTrackingNumber,
+                                                            trackingNumber: updatedOrder.cargoTrackingNumber || formData.trackingNumber
+                                                        };
+                                                        setFormData(updatedState as Order);
+                                                        if (onUpdate) onUpdate(updatedState as Order);
+                                                        router.refresh();
+                                                        toast.dismiss(toastId);
+                                                        toast.success("DHL Etiketi başarıyla oluşturuldu ve yazdırılıyor!");
+                                                    } else {
+                                                        router.refresh();
+                                                        try { if (newTab) newTab.close(); } catch(e) {}
+                                                        toast.dismiss(toastId);
+                                                        toast.error("Kargo barkodu veritabanına kaydedilemedi veya boş döndü.");
+                                                    }
+                                                } catch (err: any) {
                                                     try { if (newTab) newTab.close(); } catch(e) {}
-                                                    toast.dismiss(toastId);
-                                                    toast.error("Kargo barkodu veritabanına kaydedilemedi veya boş döndü.");
+                                                    toast.error(err.message || "Bilinmeyen bir hata oluştu", { id: toastId });
                                                 }
-                                            } catch (err: any) {
-                                                try { if (newTab) newTab.close(); } catch(e) {}
-                                                toast.error(err.message || "Bilinmeyen bir hata oluştu", { id: toastId });
-                                            }
-                                        }}
-                                        className="py-3 bg-red-600 text-white rounded-xl flex items-center justify-center gap-2 hover:bg-red-700 transition-all font-bold shadow-lg shadow-red-200 dark:shadow-none text-xs"
-                                    >
-                                        <Truck className="w-5 h-5" />
-                                        DHL Çıkar
-                                    </button>
+                                            }}
+                                            className="py-3 bg-red-600 text-white rounded-xl flex items-center justify-center gap-2 hover:bg-red-700 transition-all font-bold shadow-lg shadow-red-200 dark:shadow-none text-xs"
+                                        >
+                                            <Truck className="w-5 h-5" />
+                                            DHL Çıkar
+                                        </button>
+                                    )}
                                 </div>
 
                                 {/* NOTE: With MNG Kargo we no longer store raw PDF bytes in cargoLabelPdf, we use cargoBarcode instead to load dynamic PDF route */}
@@ -2276,8 +2278,8 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                                             const res = await deleteCargoLabel(formData.id);
                                                             if (res.success) {
                                                                 toast.success(res.message);
-                                                                setFormData({ ...formData, cargoLabelPdf: undefined, cargoBarcode: undefined });
-                                                                onUpdate({ ...formData, cargoLabelPdf: undefined, cargoBarcode: undefined });
+                                                                setFormData({ ...formData, cargoLabelPdf: undefined, cargoBarcode: undefined, hasCargoPdf: false });
+                                                                onUpdate({ ...formData, cargoLabelPdf: undefined, cargoBarcode: undefined, hasCargoPdf: false });
                                                             } else {
                                                                 toast.error(res.error);
                                                             }

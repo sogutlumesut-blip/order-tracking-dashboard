@@ -45,6 +45,12 @@ export async function generateDHLShipment(orderId: number, actorName: string, by
             return { error: "Sipariş bulunamadı" };
         }
 
+        // DHL (Kargo Entegratör) is strictly for domestic duvarkagidimarketi.com orders — never wallpapermarkt.com (source='shopify')
+        if (order.source === 'shopify' || order.barcode?.startsWith('SHOP-')) {
+            serverLog(`[KARGO_ENTEGRATOR] BLOCKED: International Wallpapermarkt Shopify order #${orderId} (${order.barcode})`);
+            return { error: "DHL kargo etiketi sadece duvarkagidimarketi.com (yurtiçi) siparişleri için oluşturulabilir. Wallpapermarkt yurtdışı siparişlerinde DHL etiketi kullanılamaz." };
+        }
+
         await logActivity(orderId, actorName, "CARGO_START", "Kargo Entegratör API'sine gönderi oluşturma kaydı iletiliyor...");
 
         // 1. Create Shipment via Kargo Entegrator API
@@ -80,6 +86,7 @@ export async function generateDHLShipment(orderId: number, actorName: string, by
 
         if (shipmentRes.labelPdfBase64) {
             updateData.cargoLabelPdf = shipmentRes.labelPdfBase64;
+            updateData.hasCargoPdf = true;
         }
 
         serverLog(`[KARGO_ENTEGRATOR] Success! Updating Order ${order.id}. Tracking No: ${trackingNo}`);
@@ -95,8 +102,8 @@ export async function generateDHLShipment(orderId: number, actorName: string, by
             `Kargo başarıyla oluşturuldu. (ID: ${shipmentRes.shipmentId}, Barkod: ${trackingNo})`
         );
 
-        // Fulfill Shopify ONLY when label is actively created (not bypassed) and order is from Shopify
-        if (!bypassStatusUpdate && order.source?.startsWith('shopify') && trackingNo) {
+        // Fulfill Shopify Store 2 (duvarkagidimarketi.com) ONLY when label is actively created (not bypassed)
+        if (!bypassStatusUpdate && order.source === 'shopify_2' && trackingNo) {
             try {
                 const { fulfillShopifyOrder } = await import('@/lib/shopify');
                 const fulfillRes = await fulfillShopifyOrder(orderId, {

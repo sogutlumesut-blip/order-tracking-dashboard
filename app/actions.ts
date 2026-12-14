@@ -2241,7 +2241,7 @@ export async function deleteCargoLabel(orderId: number) {
     try {
         await db.order.update({
             where: { id: orderId },
-            data: { cargoLabelPdf: null, hasCargoPdf: false }
+            data: { cargoLabelPdf: null, hasCargoPdf: false, cargoBarcode: null }
         })
         // revalidatePath("/")
         return { success: true, message: "Kargo etiketi silindi" }
@@ -2307,7 +2307,9 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
             if (validShipments.length === 0) continue;
 
             const platformIds = validShipments.map((s: any) => String(s.platform_id));
-            const targetBarcodes = platformIds.flatMap((id: string) => [`WC-${id}`, `SHOP-${id}`, `SHOP2-${id}`, id]);
+            // Kargo Entegratör (DHL yurtiçi) yalnızca duvarkagidimarketi.com (WC- ve SHOP2-) siparişlerine aittir.
+            // wallpapermarkt.com (source='shopify', SHOP-) yurtdışı siparişleri kesinlikle eşleştirilmemelidir.
+            const targetBarcodes = platformIds.flatMap((id: string) => [`WC-${id}`, `SHOP2-${id}`, id]);
 
             // Fetch all matching orders in one bulk query
             const dbOrders = await db.order.findMany({
@@ -2328,8 +2330,12 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
                 }
             });
 
-            // Map database orders by barcode for O(1) lookup
-            const ordersMap = new Map(dbOrders.map(o => [o.barcode, o]));
+            // Map database orders by barcode for O(1) lookup, excluding Store 1 (wallpapermarkt.com / source='shopify')
+            const ordersMap = new Map(
+                dbOrders
+                    .filter(o => o.source !== 'shopify' && !o.barcode?.startsWith('SHOP-'))
+                    .map(o => [o.barcode, o])
+            );
 
             for (const ship of validShipments) {
                 const platformId = String(ship.platform_id);
@@ -2339,14 +2345,13 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
 
                 if (!trackingNum && !barcode && !ship.status) continue;
 
-                // Try WC-, SHOP-, SHOP2-, then raw platform_id
+                // Try WC-, SHOP2- (duvarkagidimarketi.com), then raw platform_id (never SHOP- / wallpapermarkt.com)
                 let order =
                     ordersMap.get(`WC-${platformId}`) ||
-                    ordersMap.get(`SHOP-${platformId}`) ||
                     ordersMap.get(`SHOP2-${platformId}`) ||
                     ordersMap.get(platformId);
 
-                if (order) {
+                if (order && order.source !== 'shopify' && !order.barcode?.startsWith('SHOP-')) {
                     const needsTrackingUpdate = order.cargoTrackingNumber !== trackingNum || order.cargoBarcode !== barcode || order.cargoLabelPdf !== printUrl;
 
                     if (needsTrackingUpdate) {
@@ -2365,7 +2370,7 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
 
                         updatedCount++;
 
-                        if (order.source?.startsWith('shopify') && cleanTrack) {
+                        if (order.source === 'shopify_2' && cleanTrack) {
                             import("@/lib/shopify").then(({ fulfillShopifyOrder }) => {
                                 fulfillShopifyOrder(order.id, {
                                     trackingNumber: String(cleanTrack),

@@ -23,14 +23,26 @@ export async function POST(req: Request) {
         }
 
         // Logic to update DB
-        // 1. Find Order (WC, SHOP, SHOP2, or raw barcode)
-        let order = await db.order.findFirst({
-            where: {
-                barcode: {
-                    in: platformId ? [`WC-${platformId}`, `SHOP-${platformId}`, `SHOP2-${platformId}`, platformId] : []
-                }
-            }
-        })
+        // 1. Find Order (WC, SHOP2 for duvarkagidimarketi.com, or raw barcode — never SHOP- / wallpapermarkt.com)
+        const candidateOrders = platformId
+            ? await db.order.findMany({
+                  where: {
+                      barcode: {
+                          in: [`WC-${platformId}`, `SHOP2-${platformId}`, platformId]
+                      }
+                  }
+              })
+            : []
+
+        const eligibleOrders = candidateOrders.filter(
+            o => o.source !== 'shopify' && !o.barcode?.startsWith('SHOP-')
+        )
+
+        const order =
+            eligibleOrders.find(o => o.barcode === `WC-${platformId}`) ||
+            eligibleOrders.find(o => o.barcode === `SHOP2-${platformId}`) ||
+            eligibleOrders.find(o => o.barcode === platformId) ||
+            null
 
         // If still not found and we have a barcode, try matching cargoBarcode? (Unlikely to be stored yet)
 
@@ -70,9 +82,9 @@ export async function POST(req: Request) {
                 }
             });
 
-            // Auto-fulfill Shopify order when Kargo Entegrator webhook delivers tracking/barcode
+            // Auto-fulfill Shopify Store 2 (duvarkagidimarketi.com) order when Kargo Entegrator webhook delivers tracking/barcode
             const cleanTrack = (trackingNumber || (barcode && !String(barcode).startsWith('^XA') ? barcode : '')) || '';
-            if (order.source?.startsWith('shopify') && cleanTrack && process.env.DKM_DEMO_MODE !== '1') {
+            if (order.source === 'shopify_2' && cleanTrack && process.env.DKM_DEMO_MODE !== '1') {
                 import('@/lib/shopify').then(({ fulfillShopifyOrder }) => {
                     fulfillShopifyOrder(order.id, {
                         trackingNumber: String(cleanTrack),

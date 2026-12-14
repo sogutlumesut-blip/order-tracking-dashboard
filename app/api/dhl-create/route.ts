@@ -18,6 +18,22 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Geçersiz sipariş ID" }, { status: 400 });
         }
 
+        const existingOrder = await db.order.findUnique({
+            where: { id: orderId },
+            select: { source: true, barcode: true }
+        });
+
+        if (!existingOrder) {
+            return NextResponse.json({ error: "Sipariş bulunamadı" }, { status: 404 });
+        }
+
+        if (existingOrder.source === 'shopify' || existingOrder.barcode?.startsWith('SHOP-')) {
+            return NextResponse.json(
+                { error: "DHL kargo etiketi sadece duvarkagidimarketi.com (yurtiçi) siparişleri için oluşturulabilir. Wallpapermarkt yurtdışı siparişlerinde DHL etiketi kullanılamaz." },
+                { status: 400 }
+            );
+        }
+
         // If updated address details were provided, safely update DB before shipment creation
         if (city || address || customer || phone) {
             const updatePayload: any = { updatedAt: new Date() };
