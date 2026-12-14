@@ -128,3 +128,12 @@ test('actual DKM changes export the receiver contract in source revision order',
  assert.deepEqual(route.calls.map(call=>call.body.revision),[1,2,3]);
  if(process.env.PM_DKM_CONTRACT_OUT)fs.writeFileSync(process.env.PM_DKM_CONTRACT_OUT,JSON.stringify(route.calls));
 });
+
+test('actual Ready/Packaged column queues and delivers the packed workflow',async()=>{
+ assert.equal(sync.mappedPrintMarktStatus('Ready/Packaged','Hazır/Paketlendi'),'packed');
+ const f=fixture([{id:10643,externalId:'pm_7907',source:'PrintMarkt',status:'Ready/Packaged'}]);
+ f.db.statusColumn.findMany=async()=>[{id:'Ready/Packaged',title:'Hazır/Paketlendi'}];
+ await sync.queuePrintMarktStatuses(f.db,[10643],'admin-fixture');
+ const calls=[];const result=await sync.flushPrintMarktStatuses(f.db,{request:async(url,init)=>{calls.push(JSON.parse(init.body));return{ok:true,json:async()=>({success:true})}}});
+ assert.equal(result.sent,1);assert.equal(calls[0].status,'packed');
+});

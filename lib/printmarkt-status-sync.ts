@@ -16,7 +16,7 @@ export function mappedPrintMarktStatus(id:string, title=''):string|null {
         'approved':'approved','onaylandi':'approved',
         'production':'production','in_production':'production','baski havuzu':'production','uretimde':'production','printing':'production','processing':'production','hazirlaniyor':'production',
         'baskiya hazir':'production','baskida':'production','makinada':'production',
-        'packed':'packed','paketlendi':'packed','shipped':'shipped','kargolandi':'shipped',
+        'ready/packaged':'packed','hazir/paketlendi':'packed','packed':'packed','paketlendi':'packed','shipped':'shipped','kargolandi':'shipped',
         'completed':'completed','tamamlandi':'completed'
     };
     // Reject financial/cancellation/deletion columns even if their IDs resemble a mapped stage.
