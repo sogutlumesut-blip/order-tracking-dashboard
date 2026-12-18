@@ -3280,15 +3280,48 @@ function extractWfBaseSku(sku: string | null | undefined): string {
     return clean.trim();
 }
 
+const wfBlockedCatalogTargets = new Set<string>();
+const wfCatalogNegativeCache = new Map<string, number>();
+const WF_CATALOG_NEG_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function isWayfairBlockedOrAuthError(status: number, data?: any): boolean {
+    if (status === 401 || status === 403) return true;
+    const errors = Array.isArray(data?.errors) ? data.errors : [];
+    for (const err of errors) {
+        const msg = `${err?.message || ""} ${JSON.stringify(err?.extensions || {})}`.toLowerCase();
+        if (
+            msg.includes("blocked") ||
+            msg.includes("forbidden") ||
+            msg.includes("unauthorized") ||
+            msg.includes("permission") ||
+            msg.includes("not authorized") ||
+            msg.includes("access denied")
+        ) {
+            return true;
+        }
+    }
+    const unionType = String(data?.data?.supplierCatalogItems?.__typename || "").toLowerCase();
+    if (unionType.includes("error") || unionType.includes("forbidden") || unionType.includes("blocked")) {
+        return true;
+    }
+    return false;
+}
+
 async function resolveWfCatalogImage(
     sku: string | null,
     wfRetailSku: string | null = null,
     supplierId: number | string | null = "476700",
     primaryAccessToken?: string,
-    isSandbox: boolean = false
+    isSandbox: boolean = false,
+    allowProductionCatalogApi: boolean = false
 ): Promise<string | null> {
     if (!sku && !wfRetailSku) return null;
-    const supplierIdStr = supplierId ? supplierId.toString() : "476700";
+
+    const cacheKey = `${(sku || "").trim().toUpperCase()}|${(wfRetailSku || "").trim().toUpperCase()}`;
+    const cachedNegAt = wfCatalogNegativeCache.get(cacheKey);
+    if (cachedNegAt && Date.now() - cachedNegAt < WF_CATALOG_NEG_TTL_MS) {
+        return null;
+    }
 
     const candidates: string[] = [];
     if (sku) candidates.push(sku.trim());
@@ -3308,6 +3341,7 @@ async function resolveWfCatalogImage(
     const query = `
     query GetCatalogItem($input: SupplierCatalogItemsInput!) {
       supplierCatalogItems(input: $input) {
+        __typename
         ... on SupplierCatalogItems {
           catalogItems {
             supplierPartNumber
@@ -3324,78 +3358,91 @@ async function resolveWfCatalogImage(
       }
     }`;
 
-    const supplierIdsToTry = ["476700"];
-    if (supplierId && String(supplierId) !== "476700") {
-        supplierIdsToTry.push(String(supplierId));
-    }
+    const executeCatalogQuery = async (token: string, url: string, sId: string): Promise<string | null> => {
+        const targetKey = `${url}|${sId}`;
+        if (wfBlockedCatalogTargets.has(targetKey)) {
+            return null;
+        }
 
-    const executeCatalogQuery = async (token: string, url: string): Promise<string | null> => {
-        for (const sId of supplierIdsToTry) {
-            try {
-                const res = await fetch(url, {
-                    method: "POST",
-                    headers: {
-                        "Authorization": `Bearer ${token}`,
-                        "Content-Type": "application/json",
-                        "X-SELECTED-SUPPLIER-ID": sId
-                    },
-                    signal: AbortSignal.timeout(5000),
-                    body: JSON.stringify({
-                        query,
-                        variables: {
-                            input: {
-                                filter: {
-                                    supplierPartNumbers: candidates
-                                },
-                                paginationOptions: {
-                                    page: 1,
-                                    pageSize: 10
-                                }
+        try {
+            const res = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                    "X-SELECTED-SUPPLIER-ID": sId
+                },
+                signal: AbortSignal.timeout(5000),
+                body: JSON.stringify({
+                    query,
+                    variables: {
+                        input: {
+                            filter: {
+                                supplierPartNumbers: candidates
+                            },
+                            paginationOptions: {
+                                page: 1,
+                                pageSize: 10
                             }
                         }
-                    }),
-                    cache: "no-store"
-                });
+                    }
+                }),
+                cache: "no-store"
+            });
 
-                if (res.ok) {
-                    const data = await res.json();
-                    const items = data.data?.supplierCatalogItems?.catalogItems || [];
-                    for (const item of items) {
-                        const imgAttr = item.attributes?.find((a: any) =>
-                            a.attribute?.title?.toUpperCase().includes("IMAGE")
-                        );
-                        const val = imgAttr?.chosenAttributeValues?.[0]?.value?.[0];
-                        if (val && typeof val === "string" && val.startsWith("http")) {
-                            return val;
-                        }
+            const data = await res.json().catch(() => null);
+
+            if (isWayfairBlockedOrAuthError(res.status, data)) {
+                wfBlockedCatalogTargets.add(targetKey);
+                console.warn(
+                    `[WAYFAIR_CATALOG_CIRCUIT_OPEN] Blocked/unauthorized Catalog Read response (HTTP ${res.status}) for ${targetKey}. Stopping further requests to this endpoint/supplierId.`
+                );
+                return null;
+            }
+
+            if (res.ok && data) {
+                const items = data.data?.supplierCatalogItems?.catalogItems || [];
+                for (const item of items) {
+                    const imgAttr = item.attributes?.find((a: any) =>
+                        a.attribute?.title?.toUpperCase().includes("IMAGE")
+                    );
+                    const val = imgAttr?.chosenAttributeValues?.[0]?.value?.[0];
+                    if (val && typeof val === "string" && val.startsWith("http")) {
+                        return val;
                     }
                 }
-            } catch (e) {
-                console.error("Error in executeCatalogQuery for supplier", sId, e);
             }
+        } catch (e) {
+            console.error("Error in executeCatalogQuery for supplier", sId, e);
         }
+
         return null;
     };
 
-    // 1. Try with primary access token if available
-    if (primaryAccessToken) {
+    // 1. Only call production Catalog Read API with the primary Orders app when Read Catalog V2
+    // production permission has been explicitly approved and enabled via SystemSetting (`wf_catalog_prod_enabled=true`).
+    // Sending supplierCatalogItems with an unapproved production client_id triggers blocked supplierId errors at Wayfair.
+    if (primaryAccessToken && (isSandbox || allowProductionCatalogApi)) {
         const primaryUrl = isSandbox
             ? "https://api.wayfair.io/sandbox/v1/product-catalog-api/graphql"
             : "https://api.wayfair.io/v1/product-catalog-api/graphql";
-        const img = await executeCatalogQuery(primaryAccessToken, primaryUrl);
+        const primarySupplierId = supplierId ? String(supplierId) : "476700";
+        const img = await executeCatalogQuery(primaryAccessToken, primaryUrl, primarySupplierId);
         if (img) return img;
     }
 
-    // 2. Query sandbox catalog endpoint with catalog credentials (contains all supplier products & images)
+    // 2. Fallback to sandbox catalog endpoint with dedicated sandbox catalog credentials (single known supplierId 476700)
     const catToken = await getCatalogApiToken();
     if (catToken) {
         const img = await executeCatalogQuery(
             catToken,
-            "https://api.wayfair.io/sandbox/v1/product-catalog-api/graphql"
+            "https://api.wayfair.io/sandbox/v1/product-catalog-api/graphql",
+            "476700"
         );
         if (img) return img;
     }
 
+    wfCatalogNegativeCache.set(cacheKey, Date.now());
     return null;
 }
 
@@ -3759,15 +3806,16 @@ export async function syncWayfairOrders(force: boolean = false) {
                     const sku = item.partNumber || item.sku || null
                     let img = "https://placehold.co/600x400?text=Wayfair+Product"
                     if (sku) {
-                        // 1. Try to fetch directly from Wayfair Catalog API (first choice, accurate)
-                        const catalogImg = await resolveWfCatalogImage(sku, item.sku, supplierId, accessToken, isSandbox)
-                        if (catalogImg) {
-                            img = catalogImg
+                        // 1. Try local DB cache first (avoids unnecessary external Wayfair Catalog API requests)
+                        const resolvedImg = await resolveWfProductImage(sku, settings)
+                        if (resolvedImg) {
+                            img = resolvedImg
                         } else {
-                            // 2. Try to find in local DB cache (previously synced Wayfair orders)
-                            const resolvedImg = await resolveWfProductImage(sku, settings)
-                            if (resolvedImg) {
-                                img = resolvedImg
+                            // 2. Fallback to Wayfair Catalog API (production endpoint disabled unless explicitly enabled)
+                            const allowProdCatalog = settings['wf_catalog_prod_enabled'] === 'true'
+                            const catalogImg = await resolveWfCatalogImage(sku, item.sku, supplierId, accessToken, isSandbox, allowProdCatalog)
+                            if (catalogImg) {
+                                img = catalogImg
                             }
                         }
                     }
@@ -3830,7 +3878,8 @@ export async function syncWayfairOrders(force: boolean = false) {
             }
         }
 
-        // Auto-heal any recent Wayfair orders that still have a placeholder image
+        // Auto-heal any recent Wayfair orders that still have a placeholder image using LOCAL DB ONLY
+        // (Never call Wayfair Catalog Read API in this periodic loop to avoid high-volume blocked/repeated requests)
         try {
             const placeholderItems = await db.orderItem.findMany({
                 where: {
@@ -3843,8 +3892,7 @@ export async function syncWayfairOrders(force: boolean = false) {
             });
             for (const it of placeholderItems) {
                 if (!it.sku) continue;
-                const fixedImg = (await resolveWfCatalogImage(it.sku, null, "476700", accessToken, isSandbox)) ||
-                                 (await resolveWfProductImage(it.sku, settings));
+                const fixedImg = await resolveWfProductImage(it.sku, settings);
                 if (fixedImg) {
                     await db.orderItem.update({
                         where: { id: it.id },
