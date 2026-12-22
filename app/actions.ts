@@ -2441,37 +2441,43 @@ export async function syncCargoKargoEntegrator(force: boolean = false) {
     }
 }
 
-async function fetchPrintMarktOrdersPage(cleanUrl: string, pmKey: string, limit: number, offset: number): Promise<{ orders?: any[]; error?: string }> {
+async function fetchPrintMarktOrdersPage(cleanUrl: string, pmKey: string, limit: number, offset: number, timeoutMs: number = 45000): Promise<{ orders?: any[]; error?: string; timedOut?: boolean }> {
     const fetchUrl = `${cleanUrl}/api/orders?limit=${limit}&offset=${offset}&_t=${Date.now()}`;
-    let response = await fetch(fetchUrl, {
-        headers: { "X-API-Key": pmKey },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(25000)
-    });
-
-    if (response.status === 401 || response.status === 403) {
-        response = await fetch(fetchUrl, {
-            headers: { "Authorization": `Bearer ${pmKey}` },
+    try {
+        let response = await fetch(fetchUrl, {
+            headers: { "X-API-Key": pmKey },
             cache: 'no-store',
-            signal: AbortSignal.timeout(25000)
+            signal: AbortSignal.timeout(timeoutMs)
         });
-    }
 
-    if (!response.ok) {
-        const errText = await response.text().catch(() => "");
-        return { error: `PrintMarkt sitesine bağlanılamadı (HTTP ${response.status}). Yanıt: ${errText.substring(0, 50)}` };
-    }
+        if (response.status === 401 || response.status === 403) {
+            response = await fetch(fetchUrl, {
+                headers: { "Authorization": `Bearer ${pmKey}` },
+                cache: 'no-store',
+                signal: AbortSignal.timeout(timeoutMs)
+            });
+        }
 
-    let pmOrders = await response.json();
-    if (pmOrders && !Array.isArray(pmOrders) && Array.isArray(pmOrders.orders)) {
-        pmOrders = pmOrders.orders;
-    }
+        if (!response.ok) {
+            const errText = await response.text().catch(() => "");
+            return { error: `PrintMarkt sitesine bağlanılamadı (HTTP ${response.status}). Yanıt: ${errText.substring(0, 50)}` };
+        }
 
-    if (!Array.isArray(pmOrders)) {
-        return { error: "PrintMarkt API'si beklenen listeyi (Array) döndürmedi." };
-    }
+        let pmOrders = await response.json();
+        if (pmOrders && !Array.isArray(pmOrders) && Array.isArray(pmOrders.orders)) {
+            pmOrders = pmOrders.orders;
+        }
 
-    return { orders: pmOrders };
+        if (!Array.isArray(pmOrders)) {
+            return { error: "PrintMarkt API'si beklenen listeyi (Array) döndürmedi." };
+        }
+
+        return { orders: pmOrders };
+    } catch (err: any) {
+        const msg = err?.message || String(err);
+        const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || msg.toLowerCase().includes('timeout') || msg.toLowerCase().includes('aborted');
+        return { error: `PrintMarkt API hatası: ${msg}`, timedOut };
+    }
 }
 
 export async function syncPrintMarktOrders(force: boolean = false, targetOrderId?: string | number, bypassRateLimit: boolean = false) {
@@ -2509,20 +2515,22 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
         let pmKey = settings['pm_key'].trim();
 
         // PrintMarkt API ignores ?id= and ?status= params and sorts strictly by ID desc.
-        // Paginate in 100-order chunks via offset so delayed Etsy/integration drafts paid later are still caught without OOM spikes.
-        const pageSize = 100;
+        // Paginate in 25-order chunks (instead of 100) so a single giant base64 label (e.g. 20MB TIFF) never times out or OOMs the sync.
+        let pageSize = 25;
+        const syncStartTime = Date.now();
+        const maxBudgetMs = force ? 50000 : 22000;
         const targetIdStr = targetOrderId !== undefined && targetOrderId !== null ? String(targetOrderId).trim() : "";
         const targetIdNum = /^\d+$/.test(targetIdStr) ? Number(targetIdStr) : null;
 
-        let maxPages = 3; // Default 300 newest orders in background
+        let maxPages = 3; // Default 75 newest orders in background
         if (force) {
-            maxPages = 12; // 1200 orders in manual/force sync
+            maxPages = 16; // Up to 400 orders in manual/force sync (bounded by time budget)
         } else if (targetIdStr) {
-            maxPages = 6; // Up to 600 orders when hunting a webhook target ID (stops early once found)
+            maxPages = 10; // Up to 250 orders when hunting a webhook target ID (stops early once found)
         } else {
             const lastDeepSync = parseInt(settings['last_pm_deep_sync_time'] || "0");
             if (!lastDeepSync || (Date.now() - lastDeepSync >= 15 * 60 * 1000)) {
-                maxPages = 6; // Periodic 600-order deep scan every 15 minutes
+                maxPages = 8; // Periodic 200-order deep scan every 15 minutes
                 await db.systemSetting.upsert({
                     where: { key: 'last_pm_deep_sync_time' },
                     update: { value: Date.now().toString() },
@@ -2535,8 +2543,27 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
         let totalFetched = 0;
 
         for (let page = 0; page < maxPages; page++) {
+            if (page > 0 && (Date.now() - syncStartTime) > maxBudgetMs) {
+                console.log(`[PM_SYNC] Stopping pagination at page=${page} (time budget reached, imported=${importedCount})`);
+                break;
+            }
+
             const offset = page * pageSize;
-            const pageRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, pageSize, offset);
+            let pageRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, pageSize, offset, 45000);
+
+            // Auto-fallback to smaller batch sizes on page 0 if a giant embedded file causes timeout
+            if (page === 0 && pageRes.error && pageRes.timedOut) {
+                for (const fallbackSize of [10, 5]) {
+                    console.warn(`[PM_SYNC] Page 0 timed out with limit=${pageSize}, retrying with limit=${fallbackSize}...`);
+                    const retryRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, fallbackSize, 0, 35000);
+                    if (!retryRes.error) {
+                        pageSize = fallbackSize;
+                        pageRes = retryRes;
+                        break;
+                    }
+                    pageRes = retryRes;
+                }
+            }
 
             if (pageRes.error) {
                 if (page === 0) {
@@ -2558,7 +2585,7 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
 
             totalFetched += pmOrders.length;
 
-            // Fetch all existing PrintMarkt externalIds in a single query to avoid N+1 query performance bottleneck
+            // Fetch all existing PrintMarkt externalIds in a single lightweight query (NEVER select huge cargoLabelPdf blobs!)
             const externalIdsToCheck = pmOrders
                 .map((pmOrder: any) => {
                     const externalId = pmOrder.id?.toString() || pmOrder.external_id || pmOrder.order_number?.toString() || pmOrder.number?.toString();
@@ -2585,7 +2612,7 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                     note: true,
                     cargoBarcode: true,
                     cargoTrackingNumber: true,
-                    cargoLabelPdf: true,
+                    hasCargoPdf: true,
                     paymentMethod: true,
                     assignedTo: true,
                     updatedAt: true,
@@ -2601,6 +2628,23 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                     }
                 }
             });
+
+            // Fetch only tiny 256-byte prefix + length of cargoLabelPdf for existing orders that have a PDF
+            const pdfMetaMap = new Map<number, { prefix: string; len: number }>();
+            const ordersWithPdfIds = existingOrders.filter(o => o.hasCargoPdf).map(o => o.id);
+            if (ordersWithPdfIds.length > 0) {
+                try {
+                    const pdfRows = await db.$queryRawUnsafe<Array<{ id: number; prefix: string | null; len: number | null }>>(
+                        `SELECT id, LEFT("cargoLabelPdf", 256) AS prefix, LENGTH("cargoLabelPdf")::int AS len FROM "Order" WHERE id = ANY($1::int[])`,
+                        ordersWithPdfIds
+                    );
+                    for (const row of pdfRows) {
+                        pdfMetaMap.set(Number(row.id), { prefix: row.prefix || "", len: Number(row.len || 0) });
+                    }
+                } catch (metaErr) {
+                    console.warn("[PM_SYNC] PDF prefix check skipped:", metaErr);
+                }
+            }
 
             const existingOrdersMap = new Map(existingOrders.map(o => [o.externalId, o]));
 
@@ -2787,9 +2831,10 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                 }
 
                 if (existingOrder) {
-                    const isManualPdf = !!(existingOrder.cargoLabelPdf && (
-                        existingOrder.cargoLabelPdf.startsWith('JVBERi') ||
-                        existingOrder.cargoLabelPdf.startsWith('data:')
+                    const pdfMeta = pdfMetaMap.get(existingOrder.id);
+                    const isManualPdf = !!(pdfMeta && (
+                        pdfMeta.prefix.startsWith('JVBERi') ||
+                        pdfMeta.prefix.startsWith('data:')
                     ));
 
                     const itemsChanged = !existingOrder.items || existingOrder.items.length !== items.length ||
@@ -2805,7 +2850,8 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                         });
 
                     const isWorkedOnLocally = existingOrder.status !== "pending_pm" || !!existingOrder.assignedTo;
-                    const hasNewTrackingPdf = !isManualPdf && !!trackingPdf && existingOrder.cargoLabelPdf !== trackingPdf;
+                    const pdfMatchesExisting = !!(pdfMeta && trackingPdf && pdfMeta.len === trackingPdf.length && trackingPdf.startsWith(pdfMeta.prefix));
+                    const hasNewTrackingPdf = !isManualPdf && !!trackingPdf && !pdfMatchesExisting;
                     const hasCustomerChange = !!(shippingName && existingOrder.customer !== shippingName);
                     const hasDataChange = isWorkedOnLocally
                         ? (hasNewTrackingPdf || existingOrder.total !== totalAmount.toFixed(2) || hasCustomerChange)
@@ -2828,8 +2874,6 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                             console.error("PrintMarkt label merge error:", e);
                         }
 
-                        const finalCargoLabel = isManualPdf ? existingOrder.cargoLabelPdf : (trackingPdf || existingOrder.cargoLabelPdf);
-
                         await db.order.update({
                             where: { id: existingOrder.id },
                             data: {
@@ -2839,8 +2883,10 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                                 address: isWorkedOnLocally ? (existingOrder.address || shippingAddress) : shippingAddress,
                                 total: totalAmount.toFixed(2),
                                 // Order status is strictly controlled by manual user actions in the dashboard
-                                cargoLabelPdf: finalCargoLabel,
-                                hasCargoPdf: !!finalCargoLabel,
+                                ...(hasNewTrackingPdf && trackingPdf ? {
+                                    cargoLabelPdf: trackingPdf,
+                                    hasCargoPdf: true,
+                                } : {}),
                                 labels: JSON.stringify(finalLabels),
                                 note: existingOrder.note || customerNote,
                                 paymentMethod: paymentMethod,
