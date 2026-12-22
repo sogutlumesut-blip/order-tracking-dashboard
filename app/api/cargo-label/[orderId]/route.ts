@@ -184,7 +184,12 @@ export async function GET(
                 }
 
                 if (mimeType === 'application/pdf') {
-                    return new NextResponse(buffer, {
+                    let finalBuffer = buffer;
+                    try {
+                        const { normalizeFedExLetterPdfTo4x6 } = await import("@/lib/fedex");
+                        finalBuffer = normalizeFedExLetterPdfTo4x6(buffer);
+                    } catch {}
+                    return new NextResponse(new Uint8Array(finalBuffer), {
                         status: 200,
                         headers: {
                             "Content-Type": "application/pdf",

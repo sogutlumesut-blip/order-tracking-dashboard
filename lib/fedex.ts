@@ -454,6 +454,100 @@ export async function getFedExRates(params: {
     }
 }
 
+/**
+ * FedEx Ship API's `PAPER_4X6` + `PDF` places the 4x6 label in the top-left of an 8.5x11" (612x792 pt)
+ * Letter canvas, leaving huge white margins on the right & bottom.
+ * This lossless vector normalizer converts any FedEx Letter-padded 4x6 PDF into a true origin-(0,0)
+ * 4x6 inch (288x432 pt / 10x15 cm) thermal barcode PDF with exact xref offsets.
+ */
+export function normalizeFedExLetterPdfTo4x6(pdfBuffer: Buffer): Buffer {
+    try {
+        const str = pdfBuffer.toString("latin1");
+
+        // Only touch FedEx Letter-sized (612x792) PDFs
+        if (!/\/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]/.test(str)) {
+            return pdfBuffer;
+        }
+        if (!str.includes("/FedExExpress") && !str.includes("FedEx")) {
+            return pdfBuffer;
+        }
+
+        const contentsMatch = str.match(/\/Contents\s+(\d+)\s+(\d+)\s+R/);
+        if (!contentsMatch) {
+            return pdfBuffer;
+        }
+
+        const xrefIdx = str.lastIndexOf("\nxref\n");
+        const trailerIdx = str.lastIndexOf("\ntrailer\n");
+        if (xrefIdx === -1 || trailerIdx === -1) {
+            return pdfBuffer;
+        }
+
+        let bodyPart = str.slice(0, xrefIdx + 1);
+        const trailerPart = str.slice(trailerIdx + 1);
+
+        const objRegex = /(?:^|\r?\n)(\d+)\s+(\d+)\s+obj\b/g;
+        let m: RegExpExecArray | null;
+        let maxObj = 0;
+        while ((m = objRegex.exec(bodyPart)) !== null) {
+            const num = parseInt(m[1], 10);
+            if (num > maxObj) maxObj = num;
+        }
+        if (maxObj === 0) return pdfBuffer;
+
+        const transformObjNum = maxObj + 1;
+        // Center FedEx top-left 4x6 label region (x: 32..318, y: 330..757) inside exact 4x6 in [0 0 288 432]
+        const transformStream = "0.97 0 0 0.97 -25.75 -311.20 cm\n";
+        const transformObj = `${transformObjNum} 0 obj\n<< /Length ${transformStream.length} >>\nstream\n${transformStream}endstream\nendobj\n`;
+
+        bodyPart = bodyPart.replace(
+            /\/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]/g,
+            "/MediaBox [0 0 288 432]\n/CropBox [0 0 288 432]"
+        );
+        bodyPart = bodyPart.replace(
+            /\/TrimBox\s*\[\s*0\s+0\s+612\s+792\s*\]/g,
+            "/TrimBox [0 0 288 432]"
+        );
+        bodyPart = bodyPart.replace(
+            /\/Contents\s+(\d+)\s+(\d+)\s+R/,
+            `/Contents [${transformObjNum} 0 R $1 $2 R]`
+        );
+
+        bodyPart += transformObj;
+
+        const objOffsets = new Map<number, number>();
+        objRegex.lastIndex = 0;
+        let newMaxObj = 0;
+        while ((m = objRegex.exec(bodyPart)) !== null) {
+            const num = parseInt(m[1], 10);
+            const offset = m.index + (m[0].startsWith("\r\n") ? 2 : m[0].startsWith("\n") ? 1 : 0);
+            objOffsets.set(num, offset);
+            if (num > newMaxObj) newMaxObj = num;
+        }
+
+        const newXrefOffset = Buffer.byteLength(bodyPart, "latin1");
+        let xrefLines = `xref\n0 ${newMaxObj + 1}\n0000000000 65535 f \n`;
+        for (let i = 1; i <= newMaxObj; i++) {
+            const off = objOffsets.get(i);
+            if (off !== undefined) {
+                xrefLines += `${String(off).padStart(10, "0")} 00000 n \n`;
+            } else {
+                xrefLines += `0000000000 65535 f \n`;
+            }
+        }
+
+        let fixedTrailer = trailerPart.replace(/\/Size\s+\d+/, `/Size ${newMaxObj + 1}`);
+        fixedTrailer = fixedTrailer.replace(
+            /startxref\r?\n\d+\r?\n%%EOF/,
+            `startxref\n${newXrefOffset}\n%%EOF`
+        );
+
+        return Buffer.from(bodyPart + xrefLines + fixedTrailer, "latin1");
+    } catch {
+        return pdfBuffer;
+    }
+}
+
 export async function createFedExShipmentAndLabel(params: {
     orderReference: string;
     destination: FedExDestinationInput;
@@ -662,19 +756,27 @@ export async function createFedExShipmentAndLabel(params: {
             docs.find((d: any) => d.encodedLabel || d.url);
 
         let labelPdfDataUri: string | undefined;
+        let rawPdfBuffer: Buffer | null = null;
         if (labelDoc?.encodedLabel) {
             const b64 = String(labelDoc.encodedLabel).trim();
-            labelPdfDataUri = b64.startsWith("data:") ? b64 : `data:application/pdf;base64,${b64}`;
+            const cleanB64 = b64.includes(";base64,") ? b64.slice(b64.indexOf(";base64,") + 8) : b64;
+            rawPdfBuffer = Buffer.from(cleanB64.replace(/\s+/g, ""), "base64");
         } else if (labelDoc?.url) {
             try {
                 const pdfRes = await fetch(labelDoc.url, { cache: "no-store", signal: AbortSignal.timeout(15000) });
                 if (pdfRes.ok) {
                     const buf = Buffer.from(await pdfRes.arrayBuffer());
                     if (buf.length > 100) {
-                        labelPdfDataUri = `data:application/pdf;base64,${buf.toString("base64")}`;
+                        rawPdfBuffer = buf;
                     }
                 }
             } catch {}
+        }
+
+        if (rawPdfBuffer && rawPdfBuffer.length > 100) {
+            const finalPdfBuffer =
+                labelStock === "PAPER_4X6" ? normalizeFedExLetterPdfTo4x6(rawPdfBuffer) : rawPdfBuffer;
+            labelPdfDataUri = `data:application/pdf;base64,${finalPdfBuffer.toString("base64")}`;
         }
 
         if (!labelPdfDataUri) {
