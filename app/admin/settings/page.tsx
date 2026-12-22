@@ -17,6 +17,7 @@ import { PrintMarktSettingsForm } from "@/components/settings/printmarkt-setting
 import { CronTrigger } from "@/components/settings/cron-trigger"
 import { DHLSettingsForm } from "@/components/settings/dhl-settings-form"
 import { EasyshipSettingsForm } from "@/components/settings/easyship-settings-form"
+import { FedExSettingsForm } from "@/components/settings/fedex-settings-form"
 import { WayfairSettingsForm } from "@/components/settings/wayfair-settings-form"
 import { ShopifySettingsForm } from "@/components/settings/shopify-settings-form"
 import { OzonSettingsForm } from "@/components/settings/ozon-settings-form"
@@ -167,6 +168,26 @@ export default async function SettingsPage() {
                         easyship_api_token: systemSettings.easyship_api_token,
                         easyship_origins_json: systemSettings.easyship_origins_json,
                         easyship_defaults_json: systemSettings.easyship_defaults_json,
+                    }} />
+                </div>
+
+                {/* FEDEX DIRECT INTERNATIONAL SHIPPING INTEGRATION */}
+                <div className="bg-white p-6 rounded-xl shadow-sm border border-purple-200">
+                    <h2 className="text-xl font-bold mb-4 flex items-center gap-2 text-slate-900">
+                        <span className="bg-[#4D148C] text-white p-1 px-2 rounded text-sm">Fed<span className="text-[#FF6600]">Ex</span></span>
+                        FedEx Doğrudan API Entegrasyonu (Wallpapermarkt - Türkiye / Antalya Çıkışlı)
+                    </h2>
+                    <p className="text-sm text-slate-600 mb-6">
+                        Wallpapermarkt (Shopify) siparişleri için doğrudan kendi FedEx hesabınız üzerinden (Türkiye / Antalya çıkışlı, ETD destekli) anlık fiyat sorgulayıp PDF kargo etiketi oluşturun ve takip numarasını Shopify&apos;a otomatik bildirin.
+                    </p>
+
+                    <FedExSettingsForm initialSettings={{
+                        fedex_mode: systemSettings.fedex_mode,
+                        fedex_client_id: systemSettings.fedex_client_id,
+                        fedex_client_secret: systemSettings.fedex_client_secret,
+                        fedex_account_number: systemSettings.fedex_account_number,
+                        fedex_origin_json: systemSettings.fedex_origin_json,
+                        fedex_defaults_json: systemSettings.fedex_defaults_json,
                     }} />
                 </div>
 

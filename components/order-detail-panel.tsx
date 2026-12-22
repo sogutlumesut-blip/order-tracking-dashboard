@@ -12,6 +12,7 @@ import { logManualActivity, uploadCargoLabel, deleteCargoLabel, getOrderDetails,
 import { parseTurkishCityAndDistrict } from "@/lib/turkish-cities"
 import { LocalBarcodeModal } from "./local-barcode-modal"
 import { EasyshipModal } from "./easyship-modal"
+import { FedExModal } from "./fedex-modal"
 import { formatDimensions } from "./order-card"
 import Barcode from "react-barcode"
 import QRCode from "react-qr-code"
@@ -49,6 +50,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
     const [previewImage, setPreviewImage] = useState<string | null>(null)
     const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false)
     const [isEasyshipModalOpen, setIsEasyshipModalOpen] = useState(false)
+    const [isFedExModalOpen, setIsFedExModalOpen] = useState(false)
 
     // Detaylar artık sipariş objesiyle beraber geliyor
     const [lazyComments, setLazyComments] = useState<any[] | null>(null)
@@ -2109,14 +2111,24 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                     )}
 
                                     {(formData.source === 'shopify' || formData.barcode?.startsWith('SHOP-')) ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => setIsEasyshipModalOpen(true)}
-                                            className="py-3 bg-sky-600 text-white rounded-xl flex items-center justify-center gap-2 hover:bg-sky-700 transition-all font-bold shadow-lg shadow-sky-200 dark:shadow-none text-xs"
-                                        >
-                                            <Globe className="w-5 h-5" />
-                                            Easyship Etiket Çıkar
-                                        </button>
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsEasyshipModalOpen(true)}
+                                                className="py-3 bg-sky-600 text-white rounded-xl flex items-center justify-center gap-2 hover:bg-sky-700 transition-all font-bold shadow-lg shadow-sky-200 dark:shadow-none text-xs"
+                                            >
+                                                <Globe className="w-5 h-5" />
+                                                Easyship Etiket Çıkar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsFedExModalOpen(true)}
+                                                className="py-3 bg-[#4D148C] text-white rounded-xl flex items-center justify-center gap-2 hover:bg-[#3b0f6c] transition-all font-bold shadow-lg shadow-purple-200 dark:shadow-none text-xs"
+                                            >
+                                                <Truck className="w-5 h-5 text-[#FF6600]" />
+                                                FedEx Etiket Çıkar
+                                            </button>
+                                        </>
                                     ) : (
                                         <button
                                             onClick={async () => {
@@ -2587,6 +2599,35 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
             <EasyshipModal
                 isOpen={isEasyshipModalOpen}
                 onClose={() => setIsEasyshipModalOpen(false)}
+                orderId={formData.id}
+                orderLabel={formData.externalId ? `#${formData.externalId}` : `#${formData.id}`}
+                onAddressHealed={(healedAddr, healedCity) => {
+                    setFormData((prev) => {
+                        if (!prev) return prev
+                        if (prev.address === healedAddr && prev.city === healedCity) return prev
+                        const next = { ...prev, address: healedAddr, city: healedCity }
+                        if (onUpdate) onUpdate(next)
+                        return next
+                    })
+                }}
+                onLabelCreated={(res) => {
+                    const updatedState: Order = {
+                        ...formData,
+                        cargoBarcode: res.cargoBarcode,
+                        cargoTrackingNumber: res.cargoTrackingNumber,
+                        trackingNumber: res.trackingNumber,
+                        hasCargoPdf: true,
+                        ...(res.markAsShipped ? { status: "shipped" as OrderStatus } : {}),
+                    }
+                    setFormData(updatedState)
+                    if (onUpdate) onUpdate(updatedState)
+                    router.refresh()
+                }}
+            />
+
+            <FedExModal
+                isOpen={isFedExModalOpen}
+                onClose={() => setIsFedExModalOpen(false)}
                 orderId={formData.id}
                 orderLabel={formData.externalId ? `#${formData.externalId}` : `#${formData.id}`}
                 onAddressHealed={(healedAddr, healedCity) => {

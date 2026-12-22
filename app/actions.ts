@@ -1549,6 +1549,81 @@ export async function testEasyshipConnectionAction(token?: string) {
     return await testEasyshipConnection(token)
 }
 
+export async function saveFedExSettings(payload: {
+    mode: "sandbox" | "production"
+    clientId: string
+    clientSecret: string
+    accountNumber: string
+    origin: any
+    defaults: any
+}) {
+    noStore()
+    const session = await getSession()
+    if (!session || session.user.role !== "admin") {
+        return { error: "Yetkisiz işlem: Sadece yöneticiler ayarları değiştirebilir." }
+    }
+
+    try {
+        const mode = payload.mode === "production" ? "production" : "sandbox"
+        const clientId = (payload.clientId || "").trim()
+        const clientSecret = (payload.clientSecret || "").trim()
+        const accountNumber = (payload.accountNumber || "").trim()
+        const originJson = JSON.stringify({ ...(payload.origin || {}), country_alpha2: "TR" })
+        const defaultsJson = JSON.stringify(payload.defaults || {})
+
+        await db.systemSetting.upsert({
+            where: { key: "fedex_mode" },
+            update: { value: mode },
+            create: { key: "fedex_mode", value: mode },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "fedex_client_id" },
+            update: { value: clientId },
+            create: { key: "fedex_client_id", value: clientId },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "fedex_client_secret" },
+            update: { value: clientSecret },
+            create: { key: "fedex_client_secret", value: clientSecret },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "fedex_account_number" },
+            update: { value: accountNumber },
+            create: { key: "fedex_account_number", value: accountNumber },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "fedex_origin_json" },
+            update: { value: originJson },
+            create: { key: "fedex_origin_json", value: originJson },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "fedex_defaults_json" },
+            update: { value: defaultsJson },
+            create: { key: "fedex_defaults_json", value: defaultsJson },
+        })
+
+        revalidatePath("/admin/settings")
+        return { success: true, message: "FedEx ayarları başarıyla kaydedildi!" }
+    } catch (e: any) {
+        console.error("FedEx settings save error:", e)
+        return { error: "FedEx ayarları kaydedilemedi: " + e.message }
+    }
+}
+
+export async function testFedExConnectionAction(override?: {
+    mode?: "sandbox" | "production"
+    clientId?: string
+    clientSecret?: string
+}) {
+    noStore()
+    const session = await getSession()
+    if (!session || session.user.role !== "admin") {
+        return { error: "Yetkisiz işlem." }
+    }
+    const { testFedExConnection } = await import("@/lib/fedex")
+    return await testFedExConnection(override)
+}
+
 // ETSY SYNC ACTION
 export async function syncEtsyOrders() {
     if (process.env.DKM_DEMO_MODE === '1') return { count: 0, message: "DEMO MODE: Canlı Etsy senkronizasyonu kapalı." };
