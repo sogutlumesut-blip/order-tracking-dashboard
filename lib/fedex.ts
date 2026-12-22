@@ -348,19 +348,15 @@ export async function getFedExRates(params: {
                     shipmentPurpose: "SOLD",
                     termsOfSale: incoterms,
                 },
-                dutiesPayment:
-                    incoterms === "DDP"
-                        ? {
-                              paymentType: "SENDER",
-                              payor: {
-                                  responsibleParty: {
-                                      accountNumber: { value: config.accountNumber },
-                                  },
-                              },
-                          }
-                        : {
-                              paymentType: "RECIPIENT",
-                          },
+                // FedEx Rate Quotes API strictly requires paymentType="SENDER" on rate requests (RECIPIENT throws RATE.PAYMENTTYPE.NOTALLOWED)
+                dutiesPayment: {
+                    paymentType: "SENDER",
+                    payor: {
+                        responsibleParty: {
+                            accountNumber: { value: config.accountNumber },
+                        },
+                    },
+                },
                 commodities,
             },
             requestedPackageLineItems: [
