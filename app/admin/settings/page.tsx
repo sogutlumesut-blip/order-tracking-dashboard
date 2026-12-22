@@ -16,6 +16,7 @@ import { FaturaEntegraSettingsForm } from "@/components/settings/fatura-entegra-
 import { PrintMarktSettingsForm } from "@/components/settings/printmarkt-settings-form"
 import { CronTrigger } from "@/components/settings/cron-trigger"
 import { DHLSettingsForm } from "@/components/settings/dhl-settings-form"
+import { EasyshipSettingsForm } from "@/components/settings/easyship-settings-form"
 import { WayfairSettingsForm } from "@/components/settings/wayfair-settings-form"
 import { ShopifySettingsForm } from "@/components/settings/shopify-settings-form"
 import { OzonSettingsForm } from "@/components/settings/ozon-settings-form"
@@ -149,6 +150,23 @@ export default async function SettingsPage() {
                         dhl_user: systemSettings.dhl_user,
                         dhl_pass: systemSettings.dhl_pass,
                         dhl_customer_id: systemSettings.dhl_customer_id
+                    }} />
+                </div>
+
+                {/* EASYSHIP INTERNATIONAL SHIPPING INTEGRATION */}
+                <div className="bg-white p-6 rounded-xl shadow-sm border border-sky-100">
+                    <h2 className="text-xl font-bold mb-4 flex items-center gap-2 text-slate-900">
+                        <span className="bg-sky-600 text-white p-1 px-2 rounded text-sm">EASYSHIP</span>
+                        Easyship Yurtdışı Kargo Entegrasyonu (Wallpapermarkt)
+                    </h2>
+                    <p className="text-sm text-slate-600 mb-6">
+                        Wallpapermarkt (Shopify) yurtdışı siparişleri için panel içinden anlık kargo fiyatları (Rates) görüp PDF kargo etiketi oluşturmak ve takip numarasını Shopify&apos;a otomatik bildirmek için Easyship API ayarlarını giriniz.
+                    </p>
+
+                    <EasyshipSettingsForm initialSettings={{
+                        easyship_api_token: systemSettings.easyship_api_token,
+                        easyship_origins_json: systemSettings.easyship_origins_json,
+                        easyship_defaults_json: systemSettings.easyship_defaults_json,
                     }} />
                 </div>
 

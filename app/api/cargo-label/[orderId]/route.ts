@@ -54,6 +54,38 @@ export async function GET(
     const cargoLabelPdf = order.cargoLabelPdf?.trim() || "";
 
     if (!zpl.startsWith('^XA')) {
+        if (cargoLabelPdf && cargoLabelPdf.startsWith('easyship_api:')) {
+            const shipmentId = cargoLabelPdf.replace('easyship_api:', '').trim();
+            try {
+                const { fetchEasyshipLabelPdfBuffer } = await import("@/lib/easyship");
+                const pdfData = await fetchEasyshipLabelPdfBuffer(shipmentId);
+                if (pdfData && pdfData.buffer.length > 100) {
+                    // Cache downloaded PDF in DB so future views are instant
+                    const cachedDataUri = `data:${pdfData.mimeType};base64,${pdfData.buffer.toString('base64')}`;
+                    db.order.update({
+                        where: { id: orderId },
+                        data: { cargoLabelPdf: cachedDataUri, hasCargoPdf: true },
+                    }).catch(() => {});
+
+                    return new NextResponse(new Uint8Array(pdfData.buffer), {
+                        status: 200,
+                        headers: {
+                            "Content-Type": pdfData.mimeType,
+                            "Content-Disposition": `inline; filename="easyship_label_${order.cargoTrackingNumber || shipmentId}.pdf"`,
+                            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                            "Pragma": "no-cache",
+                        },
+                    });
+                }
+                return new NextResponse(
+                    `Easyship etiketi (${shipmentId}) henüz hazır değil veya indirilemedi. Lütfen birkaç saniye sonra tekrar deneyiniz veya Easyship panelinden kontrol ediniz.`,
+                    { status: 503 }
+                );
+            } catch (e: any) {
+                return new NextResponse("Easyship PDF alınırken hata oluştu: " + e.message, { status: 500 });
+            }
+        }
+
         if (cargoLabelPdf && (cargoLabelPdf.startsWith('easyship:') || cargoLabelPdf.includes('/easyship:'))) {
             const labelId = cargoLabelPdf.split(':').pop()?.replace('/', '') || '';
             return new NextResponse(`

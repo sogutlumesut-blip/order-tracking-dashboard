@@ -686,22 +686,46 @@ export async function upsertShopifyOrder(shopifyOrder: any, storeConfig?: Shopif
     const phone = shipping?.phone || billing?.phone || customerObj?.phone || '';
     const email = shopifyOrder.email || customerObj?.email || billing?.email || '';
 
-    // Address
-    const addressParts: string[] = [];
-    if (shipping) {
-        if (shipping.address1) addressParts.push(shipping.address1.trim());
-        if (shipping.address2) addressParts.push(shipping.address2.trim());
-    } else if (billing) {
-        if (billing.address1) addressParts.push(billing.address1.trim());
-        if (billing.address2) addressParts.push(billing.address2.trim());
-    }
-    const address = addressParts.join(', ');
+    const addrObj = shipping || billing;
+    const countryCode = String(addrObj?.country_code || '').trim().toUpperCase();
+    const isInternational = source === 'shopify' || (countryCode.length > 0 && countryCode !== 'TR');
 
-    // City & Country / State
-    const cityObj = shipping || billing;
-    const rawCityStr = [cityObj?.city, cityObj?.province].filter(Boolean).map(s => String(s).trim()).join(' ');
-    const parsedLoc = parseTurkishCityAndDistrict(rawCityStr, address);
-    const city = parsedLoc.formattedCity;
+    let address = '';
+    let city = '';
+
+    if (isInternational) {
+        const streetParts: string[] = [];
+        if (addrObj?.company && String(addrObj.company).trim() && String(addrObj.company).trim().toLowerCase() !== customer.toLowerCase()) {
+            streetParts.push(String(addrObj.company).trim());
+        }
+        if (addrObj?.address1) streetParts.push(String(addrObj.address1).trim());
+        if (addrObj?.address2) streetParts.push(String(addrObj.address2).trim());
+        const streetLine = streetParts.join(', ');
+
+        const regionParts: string[] = [];
+        if (addrObj?.city) regionParts.push(String(addrObj.city).trim());
+        const provinceStr = String(addrObj?.province || addrObj?.province_code || '').trim();
+        if (provinceStr && provinceStr.toLowerCase() !== String(addrObj?.city || '').trim().toLowerCase()) {
+            regionParts.push(provinceStr);
+        }
+        if (addrObj?.zip) regionParts.push(String(addrObj.zip).trim());
+        const countryStr = String(addrObj?.country || countryCode || '').trim();
+        if (countryStr) {
+            regionParts.push(countryCode && countryStr.toUpperCase() !== countryCode ? `${countryStr} (${countryCode})` : countryStr);
+        }
+
+        city = regionParts.join(', ');
+        address = [streetLine, city].filter(Boolean).join('\n');
+    } else {
+        const addressParts: string[] = [];
+        if (addrObj?.address1) addressParts.push(String(addrObj.address1).trim());
+        if (addrObj?.address2) addressParts.push(String(addrObj.address2).trim());
+        address = addressParts.join(', ');
+
+        const rawCityStr = [addrObj?.city, addrObj?.province].filter(Boolean).map(s => String(s).trim()).join(' ');
+        const parsedLoc = parseTurkishCityAndDistrict(rawCityStr, address);
+        city = parsedLoc.formattedCity;
+    }
 
     // Total Amount & Currency
     const currency = shopifyOrder.currency || 'USD';
@@ -789,12 +813,27 @@ export async function upsertShopifyOrder(shopifyOrder: any, storeConfig?: Shopif
         const hasTotalChange = existingOrder.total !== totalFormatted;
         const hasMeaningfulChange = hasLabelChange || hasTotalChange;
 
+        // For international Shopify orders, automatically repair previously mangled Turkish-parsed city/incomplete address
+        const existingCity = existingOrder.city || '';
+        const existingAddr = existingOrder.address || '';
+        const needsInternationalAddressHeal = Boolean(
+            isInternational &&
+            address &&
+            city &&
+            (
+                existingCity.includes(' / ') ||
+                (addrObj?.zip && !existingCity.includes(String(addrObj.zip).trim())) ||
+                (addrObj?.country && !existingCity.toLowerCase().includes(String(addrObj.country).trim().toLowerCase())) ||
+                !existingAddr.includes('\n')
+            )
+        );
+
         const updateData: any = {
             customer: existingOrder.customer || customer,
             phone: existingOrder.phone || phone,
             email: existingOrder.email || email,
-            address: existingOrder.address || address,
-            city: existingOrder.city || city,
+            address: needsInternationalAddressHeal ? address : (existingOrder.address || address),
+            city: needsInternationalAddressHeal ? city : (existingOrder.city || city),
             total: totalFormatted,
             paymentMethod,
             taxNumber: taxNumber || existingOrder.taxNumber,
@@ -1113,6 +1152,206 @@ export async function fulfillShopifyOrder(
         };
     } catch (err: any) {
         console.error('[SHOPIFY_FULFILL_EXCEPTION]', err);
+        return { error: err.message };
+    }
+}
+
+export interface ShopifyStructuredShippingInfo {
+    contact_name: string;
+    company_name?: string;
+    contact_phone: string;
+    contact_email: string;
+    line_1: string;
+    line_2?: string;
+    city: string;
+    state?: string;
+    postal_code: string;
+    country_alpha2: string;
+    country_name?: string;
+    currency: string;
+    total_price: number;
+    formattedAddress: string;
+    formattedCity: string;
+    items: Array<{
+        title: string;
+        sku: string;
+        quantity: number;
+        price: number;
+    }>;
+}
+
+/**
+ * Fetch exact structured shipping address & line item values for a Shopify order directly from Shopify Admin API.
+ * Also repairs the order's address/city in DB if it was previously truncated/mangled.
+ */
+export async function fetchShopifyOrderShippingInfo(orderId: number): Promise<{
+    success?: boolean;
+    data?: ShopifyStructuredShippingInfo;
+    error?: string;
+}> {
+    try {
+        const order = await db.order.findUnique({
+            where: { id: orderId },
+            include: { items: true },
+        });
+
+        if (!order) {
+            return { error: 'Sipariş bulunamadı.' };
+        }
+
+        const isStore2 = order.source === 'shopify_2';
+        const isStore1 = order.source === 'shopify' || Boolean(order.barcode?.startsWith('SHOP-'));
+        if (!isStore1 && !isStore2) {
+            return { error: 'Bu sipariş bir Shopify siparişi değil.' };
+        }
+
+        const settings = await db.systemSetting.findMany({
+            where: {
+                key: {
+                    in: [
+                        'shopify_shop_domain',
+                        'shopify_access_token',
+                        'shopify_shop_domain_2',
+                        'shopify_access_token_2',
+                    ],
+                },
+            },
+        });
+        const sMap = settings.reduce((acc, curr) => ({ ...acc, [curr.key]: curr.value }), {} as Record<string, string>);
+        const domain = isStore2 ? sMap['shopify_shop_domain_2'] : sMap['shopify_shop_domain'];
+        const token = isStore2 ? sMap['shopify_access_token_2'] : sMap['shopify_access_token'];
+
+        if (!domain || !token) {
+            return { error: 'Shopify mağaza bağlantı bilgileri eksik.' };
+        }
+
+        const effectiveToken = await getShopifyAccessToken(domain, token);
+        const cleanDomain = cleanShopifyDomain(domain);
+        const externalId = order.externalId || order.barcode?.replace(/^SHOP2?-/, '') || '';
+
+        let orderData: any = null;
+        if (externalId) {
+            try {
+                const res = await fetch(`https://${cleanDomain}/admin/api/2024-01/orders/${externalId}.json`, {
+                    headers: {
+                        'X-Shopify-Access-Token': effectiveToken,
+                        'Content-Type': 'application/json',
+                    },
+                    cache: 'no-store',
+                });
+                if (res.ok) {
+                    const json = await res.json();
+                    orderData = json.order;
+                }
+            } catch {}
+
+            if (!orderData) {
+                const searchName = encodeURIComponent(`#${externalId}`);
+                const res = await fetch(`https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&name=${searchName}`, {
+                    headers: {
+                        'X-Shopify-Access-Token': effectiveToken,
+                        'Content-Type': 'application/json',
+                    },
+                    cache: 'no-store',
+                });
+                if (res.ok) {
+                    const json = await res.json();
+                    if (Array.isArray(json.orders) && json.orders.length > 0) {
+                        orderData = json.orders[0];
+                    }
+                }
+            }
+        }
+
+        if (!orderData) {
+            return { error: `Shopify üzerinde #${externalId} siparişi bulunamadı.` };
+        }
+
+        const addr = orderData.shipping_address || orderData.billing_address || {};
+        const customerObj = orderData.customer || {};
+        const contactName =
+            addr.name ||
+            `${addr.first_name || ''} ${addr.last_name || ''}`.trim() ||
+            `${customerObj.first_name || ''} ${customerObj.last_name || ''}`.trim() ||
+            order.customer;
+
+        const contactPhone = String(addr.phone || orderData.phone || customerObj.phone || order.phone || '').trim();
+        const contactEmail = String(orderData.email || customerObj.email || order.email || '').trim();
+        const companyName = addr.company ? String(addr.company).trim() : '';
+        const line1 = String(addr.address1 || '').trim();
+        const line2 = addr.address2 ? String(addr.address2).trim() : '';
+        const cityName = String(addr.city || '').trim();
+        const stateCode = String(addr.province_code || addr.province || '').trim();
+        const stateFull = String(addr.province || addr.province_code || '').trim();
+        const postalCode = String(addr.zip || '').trim();
+        const countryAlpha2 = String(addr.country_code || '').trim().toUpperCase();
+        const countryName = String(addr.country || countryAlpha2 || '').trim();
+
+        const streetParts: string[] = [];
+        if (companyName && companyName.toLowerCase() !== contactName.toLowerCase()) streetParts.push(companyName);
+        if (line1) streetParts.push(line1);
+        if (line2) streetParts.push(line2);
+        const streetLine = streetParts.join(', ');
+
+        const regionParts: string[] = [];
+        if (cityName) regionParts.push(cityName);
+        if (stateFull && stateFull.toLowerCase() !== cityName.toLowerCase()) regionParts.push(stateFull);
+        if (postalCode) regionParts.push(postalCode);
+        if (countryName) {
+            regionParts.push(countryAlpha2 && countryName.toUpperCase() !== countryAlpha2 ? `${countryName} (${countryAlpha2})` : countryName);
+        }
+        const formattedCity = regionParts.join(', ');
+        const formattedAddress = [streetLine, formattedCity].filter(Boolean).join('\n');
+
+        // Auto-heal mangled/incomplete international address in DB without disturbing updatedAt
+        if (isStore1 && formattedAddress && formattedCity) {
+            const curCity = order.city || '';
+            const curAddr = order.address || '';
+            if (curCity.includes(' / ') || !curAddr.includes('\n') || (postalCode && !curCity.includes(postalCode))) {
+                await db.order.update({
+                    where: { id: order.id },
+                    data: {
+                        address: formattedAddress,
+                        city: formattedCity,
+                        updatedAt: order.updatedAt,
+                    },
+                }).catch(() => {});
+            }
+        }
+
+        const currency = String(orderData.currency || 'USD').toUpperCase();
+        const totalPrice = parseFloat(String(orderData.total_price || orderData.current_total_price || '0')) || 0;
+        const rawItems = Array.isArray(orderData.line_items) ? orderData.line_items : [];
+        const items = rawItems.map((it: any) => ({
+            title: String(it.title || it.name || 'Wallpaper Mural').trim(),
+            sku: String(it.sku || it.product_id || '').trim(),
+            quantity: Number(it.quantity) || 1,
+            price: parseFloat(String(it.price || '0')) || 0,
+        }));
+
+        return {
+            success: true,
+            data: {
+                contact_name: contactName,
+                company_name: companyName || undefined,
+                contact_phone: contactPhone,
+                contact_email: contactEmail,
+                line_1: line1,
+                line_2: line2 || undefined,
+                city: cityName,
+                state: stateCode || undefined,
+                postal_code: postalCode,
+                country_alpha2: countryAlpha2,
+                country_name: countryName || undefined,
+                currency,
+                total_price: totalPrice,
+                formattedAddress,
+                formattedCity,
+                items,
+            },
+        };
+    } catch (err: any) {
+        console.error('[SHOPIFY_FETCH_ADDR_ERR]', err);
         return { error: err.message };
     }
 }

@@ -2,7 +2,7 @@
 
 import { Order, OrderStatus, Comment } from "../data/mock-orders"
 import { APP_CONFIG } from "../data/settings"
-import { X, Save, Truck, User, Tag, FileText, Upload, Printer, FileDown, History, ChevronDown, ChevronRight, ExternalLink, Receipt, ShieldCheck, Download, Package, Scissors, ScrollText, Droplet, CheckCircle2, Camera, Image as ImageIcon } from "lucide-react"
+import { X, Save, Truck, User, Tag, FileText, Upload, Printer, FileDown, History, ChevronDown, ChevronRight, ExternalLink, Receipt, ShieldCheck, Download, Package, Scissors, ScrollText, Droplet, CheckCircle2, Camera, Image as ImageIcon, Globe } from "lucide-react"
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { NoteLog } from "./note-log"
 import { ChatSection } from "./chat-section"
@@ -11,6 +11,7 @@ import { getColorClasses } from "@/lib/colors"
 import { logManualActivity, uploadCargoLabel, deleteCargoLabel, getOrderDetails, fetchOrderForCargo, createInvoiceAction, createCargoLabelAction, createDHLShipmentAction, markOrderAsPaidAction, updateOrderDetails, syncOrderCargoToShopifyAction } from "../app/actions"
 import { parseTurkishCityAndDistrict } from "@/lib/turkish-cities"
 import { LocalBarcodeModal } from "./local-barcode-modal"
+import { EasyshipModal } from "./easyship-modal"
 import { formatDimensions } from "./order-card"
 import Barcode from "react-barcode"
 import QRCode from "react-qr-code"
@@ -47,6 +48,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
     const [isActivityLogOpen, setIsActivityLogOpen] = useState(true)
     const [previewImage, setPreviewImage] = useState<string | null>(null)
     const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false)
+    const [isEasyshipModalOpen, setIsEasyshipModalOpen] = useState(false)
 
     // Detaylar artık sipariş objesiyle beraber geliyor
     const [lazyComments, setLazyComments] = useState<any[] | null>(null)
@@ -1540,7 +1542,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                                     setFormData({ ...formData, address: e.target.value })
                                                     setIsModified(true)
                                                 }}
-                                                rows={2}
+                                                rows={(formData.source === 'shopify' || formData.address.includes('\n')) ? 3 : 2}
                                             />
                                             <input
                                                 type="text"
@@ -1550,7 +1552,7 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                                     setFormData({ ...formData, city: e.target.value })
                                                     setIsModified(true)
                                                 }}
-                                                placeholder="İlçe / İl (Örn: ÇEŞME / İZMİR)"
+                                                placeholder={(formData.source === 'shopify' || formData.barcode?.startsWith('SHOP-')) ? "Şehir, Eyalet, Posta Kodu, Ülke" : "İlçe / İl (Örn: ÇEŞME / İZMİR)"}
                                             />
                                         </div>
                                     )}
@@ -2106,7 +2108,16 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                                         </button>
                                     )}
 
-                                    {!(formData.source === 'shopify' || formData.barcode?.startsWith('SHOP-')) && (
+                                    {(formData.source === 'shopify' || formData.barcode?.startsWith('SHOP-')) ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsEasyshipModalOpen(true)}
+                                            className="py-3 bg-sky-600 text-white rounded-xl flex items-center justify-center gap-2 hover:bg-sky-700 transition-all font-bold shadow-lg shadow-sky-200 dark:shadow-none text-xs"
+                                        >
+                                            <Globe className="w-5 h-5" />
+                                            Easyship Etiket Çıkar
+                                        </button>
+                                    ) : (
                                         <button
                                             onClick={async () => {
                                                 // BROWSER POPUP BLOCKER FIX: Open tab synchronously before async operations
@@ -2572,6 +2583,35 @@ export function OrderDetailPanel({ order, isOpen, onClose, onUpdate, onAddCommen
                     </div>
                 </div>
             </div>
+
+            <EasyshipModal
+                isOpen={isEasyshipModalOpen}
+                onClose={() => setIsEasyshipModalOpen(false)}
+                orderId={formData.id}
+                orderLabel={formData.externalId ? `#${formData.externalId}` : `#${formData.id}`}
+                onAddressHealed={(healedAddr, healedCity) => {
+                    setFormData((prev) => {
+                        if (!prev) return prev
+                        if (prev.address === healedAddr && prev.city === healedCity) return prev
+                        const next = { ...prev, address: healedAddr, city: healedCity }
+                        if (onUpdate) onUpdate(next)
+                        return next
+                    })
+                }}
+                onLabelCreated={(res) => {
+                    const updatedState: Order = {
+                        ...formData,
+                        cargoBarcode: res.cargoBarcode,
+                        cargoTrackingNumber: res.cargoTrackingNumber,
+                        trackingNumber: res.trackingNumber,
+                        hasCargoPdf: true,
+                        ...(res.markAsShipped ? { status: "shipped" as OrderStatus } : {}),
+                    }
+                    setFormData(updatedState)
+                    if (onUpdate) onUpdate(updatedState)
+                    router.refresh()
+                }}
+            />
         </div>
     )
 }

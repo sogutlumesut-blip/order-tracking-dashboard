@@ -1499,6 +1499,56 @@ export async function saveDHLSettings(formData: FormData) {
     }
 }
 
+export async function saveEasyshipSettings(payload: {
+    apiToken: string
+    origins: any[]
+    defaults: any
+}) {
+    noStore()
+    const session = await getSession()
+    if (!session || session.user.role !== "admin") {
+        return { error: "Yetkisiz işlem: Sadece yöneticiler ayarları değiştirebilir." }
+    }
+
+    try {
+        const cleanToken = (payload.apiToken || "").trim()
+        const originsJson = JSON.stringify(Array.isArray(payload.origins) ? payload.origins : [])
+        const defaultsJson = JSON.stringify(payload.defaults || {})
+
+        await db.systemSetting.upsert({
+            where: { key: "easyship_api_token" },
+            update: { value: cleanToken },
+            create: { key: "easyship_api_token", value: cleanToken },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "easyship_origins_json" },
+            update: { value: originsJson },
+            create: { key: "easyship_origins_json", value: originsJson },
+        })
+        await db.systemSetting.upsert({
+            where: { key: "easyship_defaults_json" },
+            update: { value: defaultsJson },
+            create: { key: "easyship_defaults_json", value: defaultsJson },
+        })
+
+        revalidatePath("/admin/settings")
+        return { success: true, message: "Easyship ayarları başarıyla kaydedildi!" }
+    } catch (e: any) {
+        console.error("Easyship settings save error:", e)
+        return { error: "Easyship ayarları kaydedilemedi: " + e.message }
+    }
+}
+
+export async function testEasyshipConnectionAction(token?: string) {
+    noStore()
+    const session = await getSession()
+    if (!session || session.user.role !== "admin") {
+        return { error: "Yetkisiz işlem." }
+    }
+    const { testEasyshipConnection } = await import("@/lib/easyship")
+    return await testEasyshipConnection(token)
+}
+
 // ETSY SYNC ACTION
 export async function syncEtsyOrders() {
     if (process.env.DKM_DEMO_MODE === '1') return { count: 0, message: "DEMO MODE: Canlı Etsy senkronizasyonu kapalı." };
