@@ -2555,6 +2555,10 @@ async function fetchPrintMarktOrdersPage(cleanUrl: string, pmKey: string, limit:
     }
 }
 
+const globalForPmRolling = globalThis as unknown as {
+    pmRollingOffset?: number;
+};
+
 export async function syncPrintMarktOrders(force: boolean = false, targetOrderId?: string | number, bypassRateLimit: boolean = false) {
     if (process.env.DKM_DEMO_MODE === '1') return { count: 0, message: "DEMO MODE: Canlı PrintMarkt senkronizasyonu kapalı." }
     const settings = (await getSystemSettings()) as Record<string, string>
@@ -2590,49 +2594,59 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
         let pmKey = settings['pm_key'].trim();
 
         // PrintMarkt API ignores ?id= and ?status= params and sorts strictly by ID desc.
-        // Paginate in 25-order chunks (instead of 100) so a single giant base64 label (e.g. 20MB TIFF) never times out or OOMs the sync.
+        // Always scan newest 25 orders (offset=0) + rolling deep-scan slices across the newest 600 orders
+        // so delayed-payment Etsy/Shopify drafts (e.g. pos 100-600) are always caught and a single giant
+        // base64 label page (e.g. 20MB TIFF) can NEVER block subsequent pages.
         let pageSize = 25;
         const syncStartTime = Date.now();
-        const maxBudgetMs = force ? 50000 : 22000;
+        const maxBudgetMs = force ? 55000 : 24000;
         const targetIdStr = targetOrderId !== undefined && targetOrderId !== null ? String(targetOrderId).trim() : "";
         const targetIdNum = /^\d+$/.test(targetIdStr) ? Number(targetIdStr) : null;
 
-        let maxPages = 3; // Default 75 newest orders in background
+        const ROLLING_MAX_OFFSET = 600;
+        const offsetsToScan: number[] = [0];
+
         if (force) {
-            maxPages = 16; // Up to 400 orders in manual/force sync (bounded by time budget)
-        } else if (targetIdStr) {
-            maxPages = 10; // Up to 250 orders when hunting a webhook target ID (stops early once found)
-        } else {
-            const lastDeepSync = parseInt(settings['last_pm_deep_sync_time'] || "0");
-            if (!lastDeepSync || (Date.now() - lastDeepSync >= 15 * 60 * 1000)) {
-                maxPages = 8; // Periodic 200-order deep scan every 15 minutes
-                await db.systemSetting.upsert({
-                    where: { key: 'last_pm_deep_sync_time' },
-                    update: { value: Date.now().toString() },
-                    create: { key: 'last_pm_deep_sync_time', value: Date.now().toString() }
-                });
+            for (let off = pageSize; off < ROLLING_MAX_OFFSET; off += pageSize) {
+                offsetsToScan.push(off);
             }
+        } else if (targetIdStr) {
+            for (let off = pageSize; off < ROLLING_MAX_OFFSET; off += pageSize) {
+                offsetsToScan.push(off);
+            }
+        } else {
+            // Background auto-sync: always scan offset=0 plus 2 rolling 25-order slices (50 deep orders every 30s -> full 600-order sweep every ~6 min)
+            let cursor = globalForPmRolling.pmRollingOffset;
+            if (!cursor || cursor < pageSize || cursor >= ROLLING_MAX_OFFSET) {
+                cursor = pageSize;
+            }
+            for (let s = 0; s < 2; s++) {
+                offsetsToScan.push(cursor);
+                cursor += pageSize;
+                if (cursor >= ROLLING_MAX_OFFSET) cursor = pageSize;
+            }
+            globalForPmRolling.pmRollingOffset = cursor;
         }
 
         let importedCount = 0;
         let totalFetched = 0;
 
-        for (let page = 0; page < maxPages; page++) {
+        for (let page = 0; page < offsetsToScan.length; page++) {
             if (page > 0 && (Date.now() - syncStartTime) > maxBudgetMs) {
-                console.log(`[PM_SYNC] Stopping pagination at page=${page} (time budget reached, imported=${importedCount})`);
+                console.log(`[PM_SYNC] Stopping pagination at step=${page} (time budget reached, imported=${importedCount})`);
                 break;
             }
 
-            const offset = page * pageSize;
-            let pageRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, pageSize, offset, 45000);
+            const offset = offsetsToScan[page];
+            const perPageTimeout = page === 0 ? 40000 : 18000;
+            let pageRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, pageSize, offset, perPageTimeout);
 
             // Auto-fallback to smaller batch sizes on page 0 if a giant embedded file causes timeout
             if (page === 0 && pageRes.error && pageRes.timedOut) {
                 for (const fallbackSize of [10, 5]) {
                     console.warn(`[PM_SYNC] Page 0 timed out with limit=${pageSize}, retrying with limit=${fallbackSize}...`);
-                    const retryRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, fallbackSize, 0, 35000);
+                    const retryRes = await fetchPrintMarktOrdersPage(cleanUrl, pmKey, fallbackSize, 0, 30000);
                     if (!retryRes.error) {
-                        pageSize = fallbackSize;
                         pageRes = retryRes;
                         break;
                     }
@@ -2644,8 +2658,9 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
                 if (page === 0) {
                     return { error: pageRes.error };
                 }
-                console.error(`[PM_SYNC] Page offset=${offset} failed, stopping pagination:`, pageRes.error);
-                break;
+                // Never break the entire scan because of one slow/poison deep page; skip it and keep scanning!
+                console.warn(`[PM_SYNC] Deep page offset=${offset} failed, skipping to next slice:`, pageRes.error);
+                continue;
             }
 
             const pmOrders = pageRes.orders || [];
@@ -2654,6 +2669,9 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
             if (pmOrders.length === 0) {
                 if (page === 0) {
                     return { success: true, message: `Bağlantı BAŞARILI! Ancak PrintMarkt üzerinde çekilecek yeni sipariş bulunamadı.`, count: 0 };
+                }
+                if (!force && !targetIdStr) {
+                    globalForPmRolling.pmRollingOffset = pageSize;
                 }
                 break;
             }
@@ -3009,11 +3027,14 @@ export async function syncPrintMarktOrders(force: boolean = false, targetOrderId
             if (targetIdNum !== null && minNumericIdInPage !== null && minNumericIdInPage < targetIdNum) {
                 break;
             }
-            if (pmOrders.length < pageSize) {
+            if (pmOrders.length < pageSize && page > 0) {
+                if (!force && !targetIdStr) {
+                    globalForPmRolling.pmRollingOffset = pageSize;
+                }
                 break;
             }
-            if (page + 1 < maxPages) {
-                await new Promise(resolve => setTimeout(resolve, 150));
+            if (page + 1 < offsetsToScan.length) {
+                await new Promise(resolve => setTimeout(resolve, 120));
             }
         }
 
