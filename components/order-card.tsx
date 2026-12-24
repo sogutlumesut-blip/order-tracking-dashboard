@@ -302,7 +302,7 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                 )}
 
                 {/* Badges Container */}
-                <div className="absolute top-2 left-2 flex flex-col gap-1 z-20 items-start">
+                <div className={`absolute top-2 right-2 flex flex-col gap-1 z-20 items-start transition-all duration-200 ${selected || selectionMode ? 'left-11' : 'left-2 group-hover:left-11'}`}>
                     {/* Proof Request Alert Badge (TASLAK TALEBİ VAR) */}
                     {isProofRequest && !isPaymentFailed && !isCancelled && !isDeleted && (
                         <div className="bg-amber-600 border border-amber-300 text-white text-[10px] font-black px-2 py-1 rounded-md shadow-xl flex items-center gap-1.5 uppercase tracking-wide animate-pulse">
@@ -397,26 +397,29 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
             </div>
 
             {/* 2. ORDER DETAILS */}
-            <div className="p-4 space-y-3">
-                <div className="flex justify-between items-start">
-                    <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 flex items-center gap-1">
-                                {order.barcode}
-                            </span>
-                            <h3 className="font-bold text-slate-900 dark:text-slate-100">
+            <div className="p-3 space-y-2.5 min-w-0">
+                <div className="space-y-1.5 min-w-0">
+                    {/* Top Row: Order ID / Barcode / Source + Price (never clipped) */}
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                            {order.barcode && order.barcode.trim() && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 flex items-center gap-1 max-w-full truncate">
+                                    {order.barcode}
+                                </span>
+                            )}
+                            <h3 className="font-bold text-slate-900 dark:text-slate-100 shrink-0">
                                 {isProofRequest
                                     ? `#${order.externalId ? order.externalId.replace('pm_proof_', 'TASLAK-') : order.id}`
                                     : ((order.source === 'woo' || order.source === 'wayfair' || order.source === 'shopify' || order.source === 'shopify_2' || order.source === 'ozon' || order.source === 'faire') && order.externalId ? `#${order.externalId}` : (order.id > 0 ? `#${order.id}` : null))}
                             </h3>
                             {isProofRequest && (
-                                <span className="bg-amber-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded shadow-sm">
+                                <span className="bg-amber-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded shadow-sm whitespace-nowrap">
                                     TASLAK TALEBİ
                                 </span>
                             )}
                             {(order.source === 'shopify' || order.source === 'shopify_2') && (
-                                <div className="flex items-center gap-1">
-                                    <span className={`text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm ${order.source === 'shopify_2' ? 'bg-[#5c6ac4]' : 'bg-[#008060]'}`}>
+                                <div className="flex items-center gap-1 flex-wrap">
+                                    <span className={`text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap ${order.source === 'shopify_2' ? 'bg-[#5c6ac4]' : 'bg-[#008060]'}`}>
                                         {order.source === 'shopify_2' ? 'SHOPIFY 2' : 'SHOPIFY'}
                                     </span>
                                     {order.externalId && (
@@ -425,34 +428,34 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                 </div>
                             )}
                             {order.source === 'etsy' && (
-                                <span className="bg-[#F1641E] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <span className="bg-[#F1641E] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                     <span className="font-serif italic lowercase font-extrabold translate-y-[1px]">E</span>
                                     ETSY
                                 </span>
                             )}
                             {order.source === 'wayfair' && (
-                                <span className="bg-purple-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <span className="bg-purple-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                     WAYFAIR
                                 </span>
                             )}
                             {order.source === 'ozon' && (
-                                <span className="bg-[#005BFF] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <span className="bg-[#005BFF] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                     OZON
                                 </span>
                             )}
                             {order.source === 'faire' && (
-                                <span className="bg-[#2B4736] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <span className="bg-[#2B4736] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                     FAIRE
                                 </span>
                             )}
                             {order.source === 'malzeme' && (
-                                <span className="bg-amber-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <span className="bg-amber-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                     MALZEME
                                 </span>
                             )}
                             {(order.source === 'woo' || (!order.source && order.barcode?.startsWith('WC-'))) && (
-                                <div className="flex items-center gap-1">
-                                    <span className="bg-[#96588A] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                    <span className="bg-[#96588A] text-white text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shadow-sm whitespace-nowrap">
                                         WOO
                                     </span>
                                     {order.source === 'woo' && order.externalId && (
@@ -461,43 +464,48 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                 </div>
                             )}
                         </div>
-                        <div className="text-sm text-slate-600 dark:text-slate-400 font-medium flex flex-col leading-tight mt-0.5">
-                            {order.customer.split('\n').map((line, i, arr) => (
-                                <span key={i} className={
-                                    arr.length > 1 && i === 0 
-                                        ? "font-bold text-red-800 dark:text-red-400 text-base" 
-                                        : arr.length > 1 && i > 0 
-                                            ? "text-[11px] text-slate-500 uppercase mt-0.5" 
-                                            : ""
-                                }>
-                                    {line}
+                        <div className="shrink-0">
+                            {isProofRequest ? (
+                                <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200 border border-amber-300 shadow-sm flex items-center gap-1 whitespace-nowrap">
+                                    <span>SİPARİŞ DEĞİL</span>
                                 </span>
-                            ))}
+                            ) : (
+                                <span className={`inline-block text-sm font-semibold px-2 py-0.5 rounded-md whitespace-nowrap ${isPaymentFailed ? 'text-red-700 bg-red-100 line-through' : 'text-green-600 bg-green-50'}`}>
+                                    {order.source === 'PrintMarkt' || order.source === 'wayfair' || (order.source?.startsWith('shopify') && order.total.includes('$'))
+                                        ? `$${order.total.replace('$', '').replace('USD', '').trim()}`
+                                        : (order.source?.startsWith('shopify') && order.total.includes('€'))
+                                        ? `€${order.total.replace('€', '').replace('EUR', '').trim()}`
+                                        : `${order.total.replace('₺', '').replace('TL', '').replace('$', '').replace('USD', '').replace('€', '').replace('EUR', '').trim()} ₺`}
+                                </span>
+                            )}
                         </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1">
-                        {isProofRequest ? (
-                            <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200 border border-amber-300 shadow-sm flex items-center gap-1">
-                                <span>SİPARİŞ DEĞİL</span>
+
+                    {/* Customer / Dealer Name (full card width so long names fit cleanly) */}
+                    <div className="text-sm text-slate-600 dark:text-slate-400 font-medium flex flex-col leading-snug min-w-0">
+                        {order.customer.split('\n').map((line, i, arr) => (
+                            <span key={i} className={`break-words [overflow-wrap:anywhere] ${
+                                arr.length > 1 && i === 0 
+                                    ? "font-bold text-red-800 dark:text-red-400 text-[15px] leading-tight" 
+                                    : arr.length > 1 && i > 0 
+                                        ? "text-[11px] text-slate-500 dark:text-slate-400 uppercase mt-0.5" 
+                                        : ""
+                            }`}>
+                                {line}
                             </span>
-                        ) : (
-                            <span className={`text-sm font-semibold px-2 py-1 rounded-md ${isPaymentFailed ? 'text-red-700 bg-red-100 line-through' : 'text-green-600 bg-green-50'}`}>
-                                {order.source === 'PrintMarkt' || order.source === 'wayfair' || (order.source?.startsWith('shopify') && order.total.includes('$'))
-                                    ? `$${order.total.replace('$', '').replace('USD', '').trim()}`
-                                    : (order.source?.startsWith('shopify') && order.total.includes('€'))
-                                    ? `€${order.total.replace('€', '').replace('EUR', '').trim()}`
-                                    : `${order.total.replace('₺', '').replace('TL', '').replace('$', '').replace('USD', '').replace('€', '').replace('EUR', '').trim()} ₺`}
-                            </span>
-                        )}
-                        {/* Payment & Source Badges */}
-                        <div className="flex items-center gap-1">
+                        ))}
+                    </div>
+
+                    {/* Payment & Source Badges (full width wrap so CREDIT CARD / PRINTMARKT never clip) */}
+                    {(order.source === 'PrintMarkt' || order.paymentMethod) && (
+                        <div className="flex flex-wrap items-center gap-1">
                             {order.source === 'PrintMarkt' && (
-                                <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border text-blue-700 bg-blue-100 border-blue-200 shadow-sm">
+                                <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border text-blue-700 bg-blue-100 border-blue-200 shadow-sm whitespace-nowrap">
                                     PRINTMARKT
                                 </span>
                             )}
                             {order.paymentMethod && (
-                                <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border shadow-sm ${
+                                <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border shadow-sm whitespace-nowrap ${
                                     order.paymentMethod.toLowerCase().includes('havale') || order.paymentMethod.toLowerCase().includes('eft')
                                         ? 'text-purple-700 bg-purple-100 border-purple-200'
                                         : (order.paymentMethod.toUpperCase() === 'ON_ACCOUNT' || order.paymentMethod.toUpperCase() === 'PRINTMARKT' || order.paymentMethod.toUpperCase() === 'CARI')
@@ -510,11 +518,12 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                 </span>
                             )}
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 {/* LABELS ROW */}
-                <div className="flex flex-wrap gap-1">
+                {order.labels.length > 0 && (
+                <div className="flex flex-wrap gap-1 min-w-0">
                     {order.labels.map(labelName => {
                         let displayLabel = labelName;
                         if (displayLabel.toUpperCase().includes('SHIPENTEGRA')) {
@@ -544,21 +553,22 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                         return (
                             <span
                                 key={labelName}
-                                className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-sm border ${colors.bg} ${colors.text} ${colors.border}`}
+                                className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-sm border max-w-full break-words leading-tight ${colors.bg} ${colors.text} ${colors.border}`}
                             >
                                 {displayLabel}
                             </span>
                         )
                     })}
                 </div>
+                )}
 
-                <div className="pt-2 border-t flex flex-col gap-1.5">
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2 min-w-0">
                     {/* Product Name */}
-                    <div className="flex flex-col gap-0.5">
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200 line-clamp-1">
+                    <div className="flex flex-col gap-1 min-w-0">
+                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200 line-clamp-2 break-words leading-snug">
                             {order.items && order.items.length > 0 ? order.items[0].name : "Ürün detayı yok"}
                         </p>
-                        <div className="flex flex-wrap gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-wrap gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
                             {order.items && order.items.length > 0 && order.items[0].sku && (() => {
                                 let displaySku = order.items[0].sku;
                                 if (order.items[0].sampleData && (displaySku.startsWith('NU-') || displaySku.startsWith('nu-'))) {
@@ -569,14 +579,14 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                     }
                                 }
                                 return (
-                                    <span className="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded text-slate-800 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700">
+                                    <span className="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded text-slate-800 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 max-w-full break-words">
                                         Kod: {displaySku}
                                     </span>
                                 );
                             })()}
                             {order.items && order.items.length > 0 && order.items[0].dimensions && order.items[0].dimensions !== '-' && (
-                                <span className={order.items[0].dimensions === 'SAMPLE' ? "bg-pink-50 dark:bg-pink-900/30 px-2 py-1 rounded text-pink-700 dark:text-pink-400 font-bold border border-pink-100 dark:border-pink-800 animate-pulse flex items-center gap-1 text-xs" : "bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded text-slate-800 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 flex items-center gap-1 text-xs"}>
-                                    <span>{order.items[0].dimensions === 'SAMPLE' ? '✨ SAMPLE' : `📏 ${formatDimensions(order.items[0].dimensions, order.source, order.barcode)}`}</span>
+                                <span className={order.items[0].dimensions === 'SAMPLE' ? "bg-pink-50 dark:bg-pink-900/30 px-2 py-1 rounded text-pink-700 dark:text-pink-400 font-bold border border-pink-100 dark:border-pink-800 animate-pulse flex flex-wrap items-center gap-1 text-xs max-w-full" : "bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded text-slate-800 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-1 text-xs max-w-full"}>
+                                    <span className="break-words">{order.items[0].dimensions === 'SAMPLE' ? '✨ SAMPLE' : `📏 ${formatDimensions(order.items[0].dimensions, order.source, order.barcode)}`}</span>
                                     {/* Auto M2 Calculation */}
                                     {(() => {
                                         const dimStr = order.items[0].dimensions!;
@@ -602,7 +612,7 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                                 // Assuming cm, convert to m²
                                                 m2 = (w * h) / 10000
                                             }
-                                            return <span className="text-slate-400 font-normal">({m2.toFixed(2)} m²)</span>
+                                            return <span className="text-slate-400 font-normal whitespace-nowrap">({m2.toFixed(2)} m²)</span>
                                         }
                                         return null
                                     })()}
@@ -611,7 +621,7 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                             {/* Category / Texture Badge */}
                             {order.items && order.items.length > 0 && order.items[0].material && (
                                 isMaterialOrder ? (
-                                    <span className={`px-2 py-1 rounded text-xs font-bold border flex items-center gap-1 shadow-2xs ${
+                                    <span className={`px-2 py-1 rounded text-xs font-bold border flex items-center gap-1 shadow-2xs max-w-full break-words ${
                                         order.items[0].material.toLowerCase().includes('hp')
                                             ? 'bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-300 border-pink-300 dark:border-pink-800'
                                             : order.items[0].material.toLowerCase().includes('epson')
@@ -619,23 +629,23 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                                 : 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800'
                                     }`}>
                                         <span>{order.items[0].material.toLowerCase().includes('hp') ? '🎨' : order.items[0].material.toLowerCase().includes('epson') ? '🖨️' : '📜'}</span>
-                                        <span>{order.items[0].material}</span>
+                                        <span className="break-words">{order.items[0].material}</span>
                                     </span>
                                 ) : (
-                                    <span className="bg-purple-50 dark:bg-purple-950/40 px-2 py-1 rounded text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-800 text-xs">
+                                    <span className="bg-purple-50 dark:bg-purple-950/40 px-2 py-1 rounded text-purple-700 dark:text-purple-300 font-bold border border-purple-200 dark:border-purple-800 text-xs max-w-full break-words">
                                         Doku: {order.items[0].material}
                                     </span>
                                 )
                             )}
                             {/* Sample Data Badge */}
                             {order.items && order.items.length > 0 && order.items[0].sampleData && (
-                                <span className="bg-pink-50 dark:bg-pink-900/30 px-2 py-1 rounded text-pink-700 dark:text-pink-400 font-bold border border-pink-100 dark:border-pink-800 animate-pulse text-xs">
+                                <span className="bg-pink-50 dark:bg-pink-900/30 px-2 py-1 rounded text-pink-700 dark:text-pink-400 font-bold border border-pink-100 dark:border-pink-800 animate-pulse text-xs max-w-full break-words">
                                     ✨ NUMUNE: {order.items[0].sampleData}
                                 </span>
                             )}
                             {/* Quantity Badge */}
                             {order.items && order.items.length > 0 && order.items[0].quantity !== undefined && (
-                                <span className="bg-amber-100 dark:bg-amber-950/40 px-2 py-1 rounded text-amber-900 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-900/50 text-xs">
+                                <span className="bg-amber-100 dark:bg-amber-950/40 px-2 py-1 rounded text-amber-900 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-900/50 text-xs whitespace-nowrap">
                                     ADET: {order.items[0].quantity}
                                 </span>
                             )}
@@ -646,24 +656,24 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded text-[11px] border border-emerald-300 dark:border-emerald-800 flex items-center gap-1 shadow-2xs transition-all hover:scale-105"
+                                    className="bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-bold px-1.5 py-0.5 rounded text-[11px] border border-emerald-300 dark:border-emerald-800 flex items-center gap-1 shadow-2xs transition-all hover:scale-105 whitespace-nowrap"
                                     title="Müşterinin kırptığı görseli görüntüle"
                                 >
-                                    <Scissors className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                    <Scissors className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                     <span>Kırpma Linki</span>
-                                    <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
                                 </a>
                             )}
                         </div>
 
                         {/* WAREHOUSE STOCK MATCH DETAIL BOX */}
                         {order.warehouseStockMatch && (
-                            <div className={`mt-2.5 p-2 rounded-lg flex items-center justify-between text-xs shadow-xs border ${
+                            <div className={`mt-2 p-2 rounded-lg flex items-center justify-between gap-2 text-xs shadow-xs border min-w-0 ${
                                 order.warehouseStockMatch.matchType === "close_smaller"
                                     ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
                                     : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
                             }`}>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
                                     {(order.warehouseStockMatch.imageUrl || order.warehouseStockMatch.id) ? (
                                         <img
                                             src={order.warehouseStockMatch.imageUrl || `/api/warehouse-stock/image?id=${order.warehouseStockMatch.id}`}
@@ -677,11 +687,11 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                             }}
                                         />
                                     ) : null}
-                                    <span className="text-base" style={{ display: (order.warehouseStockMatch.imageUrl || order.warehouseStockMatch.id) ? 'none' : 'inline' }}>
+                                    <span className="text-base shrink-0" style={{ display: (order.warehouseStockMatch.imageUrl || order.warehouseStockMatch.id) ? 'none' : 'inline' }}>
                                         {order.warehouseStockMatch.matchType === "close_smaller" ? "✂️" : "📦"}
                                     </span>
-                                    <div>
-                                        <div className="font-extrabold text-[11px] uppercase tracking-wide flex items-center gap-1.5">
+                                    <div className="min-w-0 flex-1">
+                                        <div className="font-extrabold text-[11px] uppercase tracking-wide flex flex-wrap items-center gap-1">
                                             <span>{order.warehouseStockMatch.matchType === "close_smaller" ? "Kesilebilir Stok:" : "Depoda Mevcut:"}</span>
                                             <span className={`px-1.5 py-0.2 rounded font-black text-[10px] ${
                                                 order.warehouseStockMatch.matchType === "close_smaller"
@@ -696,14 +706,14 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="text-[10px] font-medium opacity-90 truncate max-w-[240px]">
+                                        <div className="text-[10px] font-medium opacity-90 break-words leading-snug">
                                             {order.warehouseStockMatch.matchType === "close_smaller"
                                                 ? `Depo: ${order.warehouseStockMatch.dimensions} (Sipariş daha küçük, kesilebilir)`
                                                 : `Depo: ${order.warehouseStockMatch.dimensions} (Birebir ölçü)`}
                                         </div>
                                     </div>
                                 </div>
-                                <span className={`text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-xs uppercase shrink-0 ${
+                                <span className={`text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-xs uppercase shrink-0 whitespace-nowrap ${
                                     order.warehouseStockMatch.matchType === "close_smaller" ? "bg-amber-600" : "bg-emerald-600"
                                 }`}>
                                     {order.warehouseStockMatch.matchType === "close_smaller" ? "KESİP KULLAN" : "RAFTAN AL"}
@@ -712,133 +722,141 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                         )}
                     </div>
 
-                    <div className="flex items-center justify-between mt-1">
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            <Calendar className="w-3.5 h-3.5" />
+                    {/* Action Buttons Row (single-line pills that wrap cleanly inside the card) */}
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {/* DESIGN PDF LINK (PrintMarkt / Custom URL) */}
+                        {order.items && order.items.length > 0 && order.items[0].url && (order.items[0].url.startsWith('http') || order.items[0].url.startsWith('blob')) && (
+                            <a
+                                href={order.items[0].url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-[10.5px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded transition-colors shadow-sm z-10 relative whitespace-nowrap"
+                                title="Tasarım Dosyasını İndir"
+                            >
+                                <span>📄</span>
+                                <span>PDF İndir</span>
+                            </a>
+                        )}
+                        {/* CARGO LABEL PDF LINK */}
+                        {(order.hasCargoPdf || !!(order as any).cargoLabelPdf || !!(order as any).cargoBarcode) && (
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    window.open(`/api/cargo-label/${order.id}`, '_blank');
+                                }}
+                                className="inline-flex items-center gap-1 text-[10.5px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-1 rounded transition-colors shadow-sm z-10 relative whitespace-nowrap"
+                                title="Kargo Etiketi"
+                            >
+                                <span>🏷️</span>
+                                <span>Etiket</span>
+                            </button>
+                        )}
+                        {/* INVOICE PDF LINK */}
+                        {(order.invoiceStatus === 'created' || !!order.invoiceUrl) && (
+                            <button
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    const pdfUrl = order.invoiceUrl?.includes("faturaentegrator.com/download/invoice/")
+                                        ? `/api/invoice-pdf/${order.id}`
+                                        : (order.invoiceUrl || `/api/invoice-pdf/${order.id}`);
+                                    window.open(pdfUrl, '_blank');
+                                }}
+                                className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 px-2 py-1 rounded transition-colors shadow-sm z-10 relative whitespace-nowrap"
+                                title="Fatura Kesildi (Görüntüle / İndir)"
+                            >
+                                <span>🧾</span>
+                                <span>Fatura</span>
+                            </button>
+                        )}
+                        {/* SHARE TO CHAT BUTTON */}
+                        <button
+                            onClick={async (e) => {
+                                e.stopPropagation();
+                                const orderNo = (order.source === 'woo' || order.source === 'wayfair' || order.source === 'shopify' || order.source === 'shopify_2' || order.source === 'ozon' || order.source === 'faire') && order.externalId ? `#${order.externalId}` : `#${order.id}`;
+                                const productName = order.items && order.items.length > 0 ? order.items[0].name : "Ürün detayı yok";
+                                const productSku = order.items && order.items.length > 0 && order.items[0].sku ? ` (Kod: ${order.items[0].sku})` : "";
+                                const text = `📦 Sipariş Paylaşıldı:\n• Sipariş No: ${orderNo}\n• Müşteri: ${order.customer}\n• Ürün: ${productName}${productSku}\n• Tutar: ${order.total}`;
+                                
+                                try {
+                                    const res = await fetch('/api/chat', {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ 
+                                            text,
+                                            attachment: mainImage || undefined
+                                        })
+                                    });
+                                    if (res.ok) {
+                                        window.dispatchEvent(new CustomEvent('open-team-chat'));
+                                    } else {
+                                        alert("Sohbete gönderilemedi.");
+                                    }
+                                } catch (err) {
+                                    console.error(err);
+                                    alert("Sohbete gönderilirken hata oluştu.");
+                                }
+                            }}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded transition-colors shadow-sm z-10 relative whitespace-nowrap"
+                            title="Sohbette Paylaş"
+                        >
+                            <span>💬</span>
+                            <span>Sohbete Gönder</span>
+                        </button>
+                        {/* PRINTMARKT PROOF DIRECT LINK */}
+                        {isProofRequest && (() => {
+                            const proofId = order.externalId?.startsWith('pm_proof_') 
+                                ? order.externalId.replace('pm_proof_', '') 
+                                : (order.barcode?.startsWith('PM-DRAFT-') ? order.barcode.replace('PM-DRAFT-', '') : '');
+                            const pmProofUrl = proofId 
+                                ? `https://printmarkt.co/admin/proof-requests/#:~:text=%23${proofId}`
+                                : 'https://printmarkt.co/admin/proof-requests/';
+                            return (
+                                <button
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        window.open(pmProofUrl, '_blank');
+                                    }}
+                                    className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 px-2 py-1 rounded transition-colors shadow-sm z-10 relative whitespace-nowrap"
+                                    title={`PrintMarkt üzerinde #${proofId} talebini aç`}
+                                >
+                                    <span>📋</span>
+                                    <span>PM #{proofId} ↗</span>
+                                </button>
+                            );
+                        })()}
+                    </div>
+
+                    {/* Meta Row: Date + Assigned Staff (full readable text, never clipped) */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 min-w-0">
+                        <div className="flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            <Calendar className="w-3 h-3 shrink-0" />
                             <span>{order.date ? new Date(order.date).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                            {/* DESIGN PDF LINK (PrintMarkt / Custom URL) */}
-                            {order.items && order.items.length > 0 && order.items[0].url && (order.items[0].url.startsWith('http') || order.items[0].url.startsWith('blob')) && (
-                                <a
-                                    href={order.items[0].url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="flex items-center gap-1 text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded transition-colors shadow-sm z-10 relative"
-                                    title="Tasarım Dosyasını İndir"
-                                >
-                                    <span className="translate-y-[0.5px]">📄</span> PDF İndir
-                                </a>
-                            )}
-                            {/* CARGO LABEL PDF LINK */}
-                            {(order.hasCargoPdf || !!(order as any).cargoLabelPdf || !!(order as any).cargoBarcode) && (
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        window.open(`/api/cargo-label/${order.id}`, '_blank');
-                                    }}
-                                    className="flex items-center gap-1 text-[10px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-1.5 py-0.5 rounded transition-colors shadow-sm z-10 relative"
-                                    title="Kargo Etiketi"
-                                >
-                                    <span className="translate-y-[0.5px]">🏷️</span> Etiket
-                                </button>
-                            )}
-                            {/* INVOICE PDF LINK */}
-                            {(order.invoiceStatus === 'created' || !!order.invoiceUrl) && (
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        const pdfUrl = order.invoiceUrl?.includes("faturaentegrator.com/download/invoice/")
-                                            ? `/api/invoice-pdf/${order.id}`
-                                            : (order.invoiceUrl || `/api/invoice-pdf/${order.id}`);
-                                        window.open(pdfUrl, '_blank');
-                                    }}
-                                    className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 px-1.5 py-0.5 rounded transition-colors shadow-sm z-10 relative"
-                                    title="Fatura Kesildi (Görüntüle / İndir)"
-                                >
-                                    <span className="translate-y-[0.5px]">🧾</span> Fatura
-                                </button>
-                            )}
-                            {/* SHARE TO CHAT BUTTON */}
-                            <button
-                                onClick={async (e) => {
-                                    e.stopPropagation();
-                                    const orderNo = (order.source === 'woo' || order.source === 'wayfair' || order.source === 'shopify' || order.source === 'shopify_2' || order.source === 'ozon' || order.source === 'faire') && order.externalId ? `#${order.externalId}` : `#${order.id}`;
-                                    const productName = order.items && order.items.length > 0 ? order.items[0].name : "Ürün detayı yok";
-                                    const productSku = order.items && order.items.length > 0 && order.items[0].sku ? ` (Kod: ${order.items[0].sku})` : "";
-                                    const text = `📦 Sipariş Paylaşıldı:\n• Sipariş No: ${orderNo}\n• Müşteri: ${order.customer}\n• Ürün: ${productName}${productSku}\n• Tutar: ${order.total}`;
-                                    
-                                    try {
-                                        const res = await fetch('/api/chat', {
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ 
-                                                text,
-                                                attachment: mainImage || undefined
-                                            })
-                                        });
-                                        if (res.ok) {
-                                            window.dispatchEvent(new CustomEvent('open-team-chat'));
-                                        } else {
-                                            alert("Sohbete gönderilemedi.");
-                                        }
-                                    } catch (err) {
-                                        console.error(err);
-                                        alert("Sohbete gönderilirken hata oluştu.");
-                                    }
-                                }}
-                                className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded transition-colors shadow-sm z-10 relative"
-                                title="Sohbette Paylaş"
+                        {order.assignedTo && (
+                            <div 
+                                className="flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/60 px-2 py-0.5 rounded-full shadow-2xs max-w-full min-w-0"
+                                title={`Siparişi Oluşturan Personel: ${order.assignedTo}`}
                             >
-                                <span className="translate-y-[0.5px]">💬</span> Sohbete Gönder
-                            </button>
-                            {/* PRINTMARKT PROOF DIRECT LINK */}
-                            {isProofRequest && (() => {
-                                const proofId = order.externalId?.startsWith('pm_proof_') 
-                                    ? order.externalId.replace('pm_proof_', '') 
-                                    : (order.barcode?.startsWith('PM-DRAFT-') ? order.barcode.replace('PM-DRAFT-', '') : '');
-                                const pmProofUrl = proofId 
-                                    ? `https://printmarkt.co/admin/proof-requests/#:~:text=%23${proofId}`
-                                    : 'https://printmarkt.co/admin/proof-requests/';
-                                return (
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            window.open(pmProofUrl, '_blank');
-                                        }}
-                                        className="flex items-center gap-1 text-[10px] font-extrabold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 px-1.5 py-0.5 rounded transition-colors shadow-sm z-10 relative"
-                                        title={`PrintMarkt üzerinde #${proofId} talebini aç`}
-                                    >
-                                        <span className="translate-y-[0.5px]">📋</span> PM #{proofId} ↗
-                                    </button>
-                                );
-                            })()}
-                            {order.assignedTo && (
-                                <div 
-                                    className="flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/60 px-2 py-0.5 rounded-full shadow-2xs"
-                                    title={`Siparişi Oluşturan Personel: ${order.assignedTo}`}
-                                >
-                                    <User className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
-                                    <span className="truncate max-w-[120px]">{order.assignedTo}</span>
-                                </div>
-                            )}
-                        </div>
+                                <User className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
+                                <span className="break-words leading-tight">{order.assignedTo}</span>
+                            </div>
+                        )}
                     </div>
 
                     {/* Note Warning */}
                     {order.note && (
-                        <div className="flex items-center gap-1.5 mt-1 text-xs text-amber-600 bg-amber-50 p-2 rounded-md">
-                            <AlertCircle className="w-3 h-3" />
-                            <span className="truncate">{order.note}</span>
+                        <div className="flex items-start gap-1.5 text-xs text-amber-600 bg-amber-50 p-2 rounded-md min-w-0">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span className="break-words [overflow-wrap:anywhere] min-w-0 leading-snug">{order.note}</span>
                         </div>
                     )}
 
                     {/* Stuck Warning Detail */}
                     {isStuck && (
-                        <div className="flex items-center gap-1.5 mt-1 text-xs text-red-600 bg-red-50 p-2 rounded-md font-bold">
-                            <AlertTriangle className="w-3 h-3" />
-                            <span>Dikkat: Bu sipariş {Math.floor(daysSinceUpdate)} gündür işlem görmedi!</span>
+                        <div className="flex items-start gap-1.5 text-xs text-red-600 bg-red-50 p-2 rounded-md font-bold min-w-0">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span className="break-words min-w-0 leading-snug">Dikkat: Bu sipariş {Math.floor(daysSinceUpdate)} gündür işlem görmedi!</span>
                         </div>
                     )}
 
