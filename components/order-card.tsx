@@ -206,6 +206,17 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
     const [daysSinceUpdate, setDaysSinceUpdate] = useState(0)
 
     const isPaymentFailed = order.labels.includes('Ödeme Başarısız')
+    const isPaymentPending = order.labels.some(l => l.toLocaleLowerCase('tr-TR') === 'ödeme bekleniyor')
+    const normalizedPaymentMethod = (order.paymentMethod || '').toLowerCase()
+    const isMoneyOrder =
+        normalizedPaymentMethod.includes('money_order') ||
+        normalizedPaymentMethod.includes('money order') ||
+        normalizedPaymentMethod.includes('bank_deposit') ||
+        normalizedPaymentMethod.includes('bank deposit')
+    const isBankTransfer =
+        isMoneyOrder ||
+        normalizedPaymentMethod.includes('havale') ||
+        normalizedPaymentMethod.includes('eft')
     const isCancelled = order.labels.includes('İPTAL EDİLDİ') || order.labels.includes('İptal Edildi')
     const isDeleted = order.labels.includes('SİLİNDİ') || order.labels.includes('Silindi')
     const isMaterialOrder = order.source === 'malzeme' || order.labels.includes('Malzeme') || (order.items && order.items.length > 0 && !!order.items[0]?.sku?.startsWith('MLZ'))
@@ -229,8 +240,9 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                 isPaymentFailed ? 'border-red-600 bg-red-50 dark:bg-red-900/20' :
                     isCancelled ? 'border-rose-500 bg-rose-50/10 dark:bg-rose-950/20' :
                         isDeleted ? 'border-slate-500 bg-slate-50/10 dark:bg-slate-950/20' :
-                            order.hasNotification ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-900/20' :
-                                isStuck ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 dark:border-slate-800'
+                            isPaymentPending ? 'border-red-500 ring-1 ring-red-400/70 bg-red-50/20 dark:bg-red-950/25 shadow-md' :
+                                order.hasNotification ? 'border-blue-500 bg-blue-50/30 dark:bg-blue-900/20' :
+                                    isStuck ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 dark:border-slate-800'
                 }`}
         >
             {/* SELECTION CHECKBOX (Visible on hover or if selected or if selectionMode is active) */}
@@ -308,6 +320,14 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                         <div className="bg-amber-600 border border-amber-300 text-white text-[10px] font-black px-2 py-1 rounded-md shadow-xl flex items-center gap-1.5 uppercase tracking-wide animate-pulse">
                             <span className="text-xs">📋</span>
                             <span>TASLAK TALEBİ VAR</span>
+                        </div>
+                    )}
+
+                    {/* Payment Pending Alert Badge (Havale/EFT / Money Order / Ödeme Bekleniyor) */}
+                    {isPaymentPending && !isPaymentFailed && !isCancelled && !isDeleted && (
+                        <div className="bg-red-600 border border-red-300 text-white text-[10px] font-black px-2 py-1 rounded-md shadow-xl flex items-center gap-1 uppercase tracking-wide animate-pulse max-w-full">
+                            <span>⚠️</span>
+                            <span>{isBankTransfer ? 'HAVALE / EFT • ÖDEME BEKLİYOR' : 'ÖDEME BEKLENİYOR'}</span>
                         </div>
                     )}
 
@@ -470,7 +490,13 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                     <span>SİPARİŞ DEĞİL</span>
                                 </span>
                             ) : (
-                                <span className={`inline-block text-sm font-semibold px-2 py-0.5 rounded-md whitespace-nowrap ${isPaymentFailed ? 'text-red-700 bg-red-100 line-through' : 'text-green-600 bg-green-50'}`}>
+                                <span className={`inline-block text-sm font-semibold px-2 py-0.5 rounded-md whitespace-nowrap ${
+                                    isPaymentFailed
+                                        ? 'text-red-700 bg-red-100 line-through'
+                                        : isPaymentPending
+                                            ? 'text-red-700 bg-red-100 border border-red-300 font-bold'
+                                            : 'text-green-600 bg-green-50'
+                                }`}>
                                     {order.source === 'PrintMarkt' || order.source === 'wayfair' || (order.source?.startsWith('shopify') && order.total.includes('$'))
                                         ? `$${order.total.replace('$', '').replace('USD', '').trim()}`
                                         : (order.source?.startsWith('shopify') && order.total.includes('€'))
@@ -505,16 +531,22 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                 </span>
                             )}
                             {order.paymentMethod && (
-                                <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border shadow-sm whitespace-nowrap ${
-                                    order.paymentMethod.toLowerCase().includes('havale') || order.paymentMethod.toLowerCase().includes('eft')
-                                        ? 'text-purple-700 bg-purple-100 border-purple-200'
+                                <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border shadow-sm whitespace-nowrap max-w-full ${
+                                    isBankTransfer
+                                        ? isPaymentPending
+                                            ? 'bg-red-600 text-white border-red-400 font-extrabold'
+                                            : 'text-amber-900 bg-amber-100 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
                                         : (order.paymentMethod.toUpperCase() === 'ON_ACCOUNT' || order.paymentMethod.toUpperCase() === 'PRINTMARKT' || order.paymentMethod.toUpperCase() === 'CARI')
                                             ? 'text-emerald-700 bg-emerald-100 border-emerald-200'
                                             : 'text-slate-600 bg-slate-100 border-slate-200'
                                 }`}>
                                     {(order.paymentMethod.toUpperCase() === 'ON_ACCOUNT' || order.paymentMethod.toUpperCase() === 'PRINTMARKT') 
                                         ? 'CARI' 
-                                        : order.paymentMethod.replace(/_/g, ' ')}
+                                        : isMoneyOrder
+                                            ? '🏦 HAVALE / EFT (MONEY ORDER)'
+                                            : isBankTransfer
+                                                ? `🏦 ${order.paymentMethod.replace(/_/g, ' ')}`
+                                                : order.paymentMethod.replace(/_/g, ' ')}
                                 </span>
                             )}
                         </div>
@@ -533,9 +565,12 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                             if (prefix) displayLabel = prefix.toUpperCase();
                         }
 
+                        const isPendingPaymentLabel = displayLabel.toLocaleLowerCase('tr-TR') === 'ödeme bekleniyor'
                         const tagDef = tags.find(t => t.name === labelName || t.name === displayLabel)
                         const colors = displayLabel === 'TASLAK TALEBİ VAR'
                             ? { bg: 'bg-amber-500 shadow-sm', text: 'text-white font-extrabold', border: 'border-amber-600' }
+                            : isPendingPaymentLabel
+                            ? { bg: 'bg-red-600 shadow-sm animate-pulse', text: 'text-white font-extrabold', border: 'border-red-400' }
                             : displayLabel === 'Hazır Taslak'
                             ? { bg: 'bg-emerald-100 dark:bg-emerald-950/60', text: 'text-emerald-800 dark:text-emerald-300 font-bold', border: 'border-emerald-300 dark:border-emerald-700' }
                             : displayLabel === 'Taslak Bekliyor'
@@ -555,7 +590,7 @@ export function OrderCard({ order, onClick, onPrefetch, tags, selected = false, 
                                 key={labelName}
                                 className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-sm border max-w-full break-words leading-tight ${colors.bg} ${colors.text} ${colors.border}`}
                             >
-                                {displayLabel}
+                                {isPendingPaymentLabel ? `⚠️ ${displayLabel}` : displayLabel}
                             </span>
                         )
                     })}
